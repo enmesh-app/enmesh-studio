@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -70,6 +71,7 @@ class ValidationTests(unittest.TestCase):
 
         def fake_run(*args, **kwargs):
             captured["env"] = kwargs["env"]
+            captured["cwd"] = kwargs["cwd"]
             return type("Completed", (), {"returncode": 0, "stdout": "solidcraft-cli 0.57.0\n", "stderr": ""})()
 
         with (
@@ -80,6 +82,37 @@ class ValidationTests(unittest.TestCase):
             self.assertEqual(SolidCraftWorker().check_ready(), "solidcraft-cli 0.57.0")
         self.assertNotIn("OPENAI_API_KEY", captured["env"])
         self.assertNotIn("TYPESAFE_API_KEY", captured["env"])
+        self.assertNotEqual(Path(captured["cwd"]).resolve(), Path.cwd().resolve())
+
+    def test_dense_stl_triggers_coarse_fallback_without_render_budget_error(self) -> None:
+        header = b"\x00" * 80
+        facet_count = 120_001
+        tri = struct.pack("<12fH", 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0)
+        dense_stl = header + struct.pack("<I", facet_count) + tri * facet_count
+        coarse_stl = header + struct.pack("<I", 1) + tri
+
+        with tempfile.TemporaryDirectory() as temp:
+            temp_dir = Path(temp)
+            doc_path = temp_dir / "dense.sc"
+            doc_path.write_text("{}", encoding="utf-8")
+            seen_calls: list[tuple[list[str], str | None]] = []
+
+            def fake_run(cmd, *, cwd=None, **kwargs):
+                seen_calls.append((cmd, cwd))
+                out_idx = cmd.index("--out") + 1
+                Path(cmd[out_idx]).write_bytes(coarse_stl)
+                return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+            with (
+                patch("workbench.cad_worker.solidcraft.resolve_solidcraft_command", return_value=["/usr/bin/solidcraft"]),
+                patch("workbench.cad_worker.solidcraft.subprocess.run", side_effect=fake_run),
+            ):
+                preview = SolidCraftWorker()._build_preview(doc_path, dense_stl, [0.0, 0.0, 0.0], [10.0, 10.0, 10.0], temp_dir)
+
+            self.assertEqual(len(preview["faces"]), 1)
+            self.assertEqual(len(seen_calls), 1)
+            self.assertIn("--chord", seen_calls[0][0])
+            self.assertEqual(Path(seen_calls[0][1]).resolve(), temp_dir.resolve())
 
 
 @unittest.skipIf(LIVE_WORKER is None, "solidcraft-cli runtime is unavailable")

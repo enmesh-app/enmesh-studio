@@ -82,13 +82,13 @@ def _material_intervals(triangles: list[tuple], axis: int, origin: list[float]) 
     return merged
 
 
-def _contributing_feature(name: object, axis: int, parameters: list[dict] | None,
+def _contributing_feature(name: object, axis: int,
                           features: list[dict] | None) -> tuple[float, float, str, str]:
-    """Resolve a named parameter or feature bounding interval."""
+    """Resolve a contributing feature bounding interval from geometric bounds."""
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,99}", name):
-        raise ValueError("A contributing feature requires its parameter or feature name")
+        raise ValueError("A contributing feature requires its feature name")
     for item in features or ():
-        if not isinstance(item, dict) or item.get("name") != name:
+        if not isinstance(item, dict) or item.get("name") != name or item.get("suppressed"):
             continue
         bmin, bmax = item.get("bbox_min"), item.get("bbox_max")
         if (isinstance(bmin, (list, tuple)) and isinstance(bmax, (list, tuple))
@@ -96,13 +96,7 @@ def _contributing_feature(name: object, axis: int, parameters: list[dict] | None
                 and _finite_number(bmin[axis]) and _finite_number(bmax[axis])):
             return (float(bmin[axis]), float(bmax[axis]),
                     str(item.get("name")), str(item.get("type", "SolidCraftFeature")))
-    for param in parameters or ():
-        if not isinstance(param, dict) or param.get("name") != name:
-            continue
-        val = param.get("value")
-        if _finite_number(val) and float(val) >= 0:
-            return 0.0, float(val), str(param["name"]), "Parameter"
-    raise ValueError("Named feature does not contribute to the final solid")
+    raise ValueError("Named feature geometry is unavailable for extent measurement")
 
 
 def check_dimensions(
@@ -133,7 +127,7 @@ def check_dimensions(
             if kind in ("extent", "feature_extent"):
                 if kind == "feature_extent":
                     low, high, obj_name, obj_type = _contributing_feature(
-                        item.get("feature_name"), axis, parameters, features
+                        item.get("feature_name"), axis, features
                     )
                     scope = "contributing_feature"
                     witness = {"type": "bounding_box", "scope": scope,

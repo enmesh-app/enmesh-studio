@@ -115,7 +115,7 @@ When size, fit, and finish are delegated and there is no numerical requirement, 
 Never turn an estimate you chose into a requirement.
 For each requested numerical check return: name, kind, axis, feature_name, origin_mm, anchor_mm, target_mm, and a numeric CAD tolerance_mm.
 Kind `extent` measures the whole final solid's bounding-box axis; use [0,0,0] and 0 for unused origin and anchor and empty feature_name.
-Kind `feature_extent` measures a named SolidCraft parameter value (such as "W" or "H") in feature_name; use empty feature_name for all other kinds.
+Kind `feature_extent` checks a contributing feature name that reports geometric bounds in `feature_name`; prefer `extent`, `material_span`, or `void_span` for SolidCraft parts, and use empty feature_name for all other kinds.
 Kind `material_span` measures a continuous solid interval along `axis` through `origin_mm` containing `anchor_mm`.
 Kind `void_span` measures a bounded air/bore gap along `axis` through `origin_mm` containing `anchor_mm` with solid on both sides.
 A question has an empty program and checks. A ready edit has a valid JSON command object string in program.

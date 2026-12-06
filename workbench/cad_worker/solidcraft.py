@@ -8,16 +8,18 @@ import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from workbench.visual_views import _triangles
+from workbench.visual_views import RenderBudgetExceeded, _triangles
 
 from .measurements import check_dimensions
 
 MAX_DOCUMENT = 32 * 1024 * 1024
+MAX_MEASUREMENT_FACETS = 675_000
 MAX_PROGRAM = 64 * 1024
 MAX_REPLY = 96 * 1024 * 1024
 MAX_REQUEST = 45 * 1024 * 1024
@@ -206,6 +208,45 @@ def _decimate_preview(triangles: list[tuple], bbox_min: list[float], bbox_max: l
     raise CadWorkerError("Solid preview exceeds the bounded mesh policy")
 
 
+def _parse_stl_triangles(data: bytes, *, max_facets: int = MAX_MEASUREMENT_FACETS) -> list[tuple]:
+    """Parse binary or ASCII STL triangles up to the measurement facet budget."""
+    count = struct.unpack_from("<I", data, 80)[0] if len(data) >= 84 else 0
+    if len(data) == 84 + count * 50 and count:
+        if count > max_facets:
+            raise CadWorkerError("Model mesh exceeds the measurement facet budget.")
+        triangles: list[tuple] = []
+        for offset in range(84, len(data), 50):
+            values = struct.unpack_from("<12f", data, offset)
+            vertices = (values[3:6], values[6:9], values[9:12])
+            if not all(math.isfinite(value) for vertex in vertices for value in vertex):
+                raise CadWorkerError("Model mesh contains invalid coordinates.")
+            triangles.append(vertices)
+        return triangles
+
+    if not data.lstrip().startswith(b"solid"):
+        raise CadWorkerError("Model mesh is not a valid STL file.")
+    triangles = []
+    vertices: list[tuple[float, float, float]] = []
+    for line in data.splitlines():
+        words = line.split()
+        if len(words) == 4 and words[0].lower() == b"vertex":
+            try:
+                vertex = (float(words[1]), float(words[2]), float(words[3]))
+            except ValueError as error:
+                raise CadWorkerError("Model mesh contains invalid coordinates.") from error
+            if not all(math.isfinite(value) for value in vertex):
+                raise CadWorkerError("Model mesh contains invalid coordinates.")
+            vertices.append(vertex)
+            if len(vertices) == 3:
+                if len(triangles) >= max_facets:
+                    raise CadWorkerError("Model mesh exceeds the measurement facet budget.")
+                triangles.append((vertices[0], vertices[1], vertices[2]))
+                vertices.clear()
+    if not triangles or vertices:
+        raise CadWorkerError("Model mesh has no complete triangles.")
+    return triangles
+
+
 class SolidCraftWorker:
     """Execute headless SolidCraft builds, inspections, and STL exports."""
 
@@ -220,25 +261,45 @@ class SolidCraftWorker:
     def _command(self) -> list[str]:
         return resolve_solidcraft_command(self.binary)
 
-    def _run_cli(self, args: list[str], *, timeout: int = COMMAND_TIMEOUT) -> subprocess.CompletedProcess[str]:
+    def _run_cli(
+        self,
+        args: list[str],
+        *,
+        cwd: Path | None = None,
+        timeout: int = COMMAND_TIMEOUT,
+    ) -> subprocess.CompletedProcess[str]:
         cmd = [*self._command(), *args]
         try:
-            return subprocess.run(
-                cmd,
-                env=_clean_env(),
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=timeout,
-                check=False,
-            )
+            if cwd is not None:
+                return subprocess.run(
+                    cmd,
+                    cwd=str(cwd),
+                    env=_clean_env(),
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                    timeout=timeout,
+                    check=False,
+                )
+            with tempfile.TemporaryDirectory(prefix="enmesh-sc-cmd-") as temp:
+                return subprocess.run(
+                    cmd,
+                    cwd=temp,
+                    env=_clean_env(),
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                    timeout=timeout,
+                    check=False,
+                )
         except OSError as error:
             raise CadWorkerError(f"SolidCraft execution failed: {_sanitize_error(str(error))}") from error
         except subprocess.TimeoutExpired as error:
             raise CadWorkerError(f"SolidCraft exceeded {timeout} seconds.") from error
 
     def check_ready(self) -> str:
-        result = self._run_cli(["--version"], timeout=VERSION_TIMEOUT)
+        with tempfile.TemporaryDirectory(prefix="enmesh-sc-ready-") as temp:
+            result = self._run_cli(["--version"], cwd=Path(temp), timeout=VERSION_TIMEOUT)
         output = (result.stdout or result.stderr or "").strip()
         if result.returncode or "solidcraft" not in output.lower():
             raise CadWorkerError("SolidCraft CLI failed its readiness check.")
@@ -256,8 +317,8 @@ class SolidCraftWorker:
             raise CadWorkerError("CAD document is empty or exceeds 32 MiB")
         return doc
 
-    def _eval_document(self, doc_path: Path) -> dict[str, Any]:
-        result = self._run_cli(["eval", str(doc_path)])
+    def _eval_document(self, doc_path: Path, *, cwd: Path) -> dict[str, Any]:
+        result = self._run_cli(["eval", str(doc_path)], cwd=cwd)
         if result.returncode:
             detail = _sanitize_error((result.stderr or result.stdout).strip())
             raise CadWorkerError(f"CAD evaluation failed: {detail}" if detail else "CAD evaluation failed")
@@ -286,24 +347,37 @@ class SolidCraftWorker:
 
     def _build_preview(self, doc_path: Path, stl_bytes: bytes, bbox_min: list[float], bbox_max: list[float],
                        temp_dir: Path) -> dict:
-        triangles = list(_triangles(stl_bytes))
-        direct = _triangles_to_preview(triangles)
-        if direct is not None:
-            return direct
+        triangles: list[tuple] | None = None
+        try:
+            triangles = list(_triangles(stl_bytes))
+        except RenderBudgetExceeded:
+            triangles = None
+        if triangles is not None:
+            direct = _triangles_to_preview(triangles)
+            if direct is not None:
+                return direct
         diag = max(math.dist(bbox_min, bbox_max), 1.0)
         for index, factor in enumerate((0.015, 0.04, 0.09)):
             chord = round(max(diag * factor, 0.4), 3)
             coarse_stl = temp_dir / f"preview_{index}.stl"
-            res = self._run_cli(["run", "--in", str(doc_path), "--out", str(coarse_stl), "--chord", str(chord), "--quiet"])
+            res = self._run_cli(
+                ["run", "--in", str(doc_path), "--out", str(coarse_stl), "--chord", str(chord), "--quiet"],
+                cwd=temp_dir,
+            )
             if res.returncode == 0 and coarse_stl.is_file() and 0 < coarse_stl.stat().st_size <= MAX_DOCUMENT:
-                coarse_tris = list(_triangles(coarse_stl.read_bytes()))
+                try:
+                    coarse_tris = list(_triangles(coarse_stl.read_bytes()))
+                except RenderBudgetExceeded:
+                    continue
                 candidate = _triangles_to_preview(coarse_tris)
                 if candidate is not None:
                     return candidate
+        if triangles is None:
+            triangles = _parse_stl_triangles(stl_bytes)
         return _decimate_preview(triangles, bbox_min, bbox_max)
 
     def _build_report(self, doc_path: Path, stl_path: Path, checks: list[dict], temp_dir: Path) -> dict[str, Any]:
-        eval_data = self._eval_document(doc_path)
+        eval_data = self._eval_document(doc_path, cwd=temp_dir)
         body = eval_data["bodies"][0]
         bbox = body.get("bbox") or {}
         bmin = bbox.get("min")
@@ -329,8 +403,12 @@ class SolidCraftWorker:
         }
 
         stl_bytes = stl_path.read_bytes()
-        triangles = list(_triangles(stl_bytes))
         preview = self._build_preview(doc_path, stl_bytes, bmin, bmax, temp_dir)
+        needs_probes = any(
+            isinstance(item, dict) and item.get("kind") in ("material_span", "void_span")
+            for item in checks
+        )
+        triangles = _parse_stl_triangles(stl_bytes) if needs_probes else []
 
         features: list[dict[str, Any]] = []
         for item in eval_data.get("timeline") or ():
@@ -339,13 +417,20 @@ class SolidCraftWorker:
             name = str(item.get("name", ""))[:100]
             if not name:
                 continue
-            features.append({
+            entry: dict[str, Any] = {
                 "name": name,
                 "label": name,
                 "type": str(item.get("type", "Feature"))[:100],
                 "dependencies": [],
                 "suppressed": bool(item.get("suppressed", False)),
-            })
+            }
+            feat_bbox = item.get("bbox")
+            if isinstance(feat_bbox, dict):
+                fmin, fmax = feat_bbox.get("min"), feat_bbox.get("max")
+                if isinstance(fmin, list) and isinstance(fmax, list) and len(fmin) == 3 and len(fmax) == 3:
+                    entry["bbox_min"] = fmin
+                    entry["bbox_max"] = fmax
+            features.append(entry)
         parameters = [
             {
                 "name": str(param.get("name", ""))[:100],
@@ -392,7 +477,7 @@ class SolidCraftWorker:
             staged = root / ("input" + source.suffix.lower())
             stl = root / "model.stl"
             staged.write_bytes(source.read_bytes())
-            res = self._run_cli(["run", "--in", str(staged), "--out", str(stl), "--quiet"])
+            res = self._run_cli(["run", "--in", str(staged), "--out", str(stl), "--quiet"], cwd=root)
             if res.returncode or not stl.is_file() or not stl.stat().st_size:
                 detail = _sanitize_error((res.stderr or res.stdout).strip())
                 raise CadWorkerError(f"CAD inspect failed: {detail}" if detail else "CAD inspect failed")
@@ -409,7 +494,7 @@ class SolidCraftWorker:
             staged = root / ("input" + source.suffix.lower())
             stl = root / "model.stl"
             staged.write_bytes(source.read_bytes())
-            res = self._run_cli(["run", "--in", str(staged), "--out", str(stl), "--quiet"])
+            res = self._run_cli(["run", "--in", str(staged), "--out", str(stl), "--quiet"], cwd=root)
             if res.returncode or not stl.is_file() or not stl.stat().st_size:
                 detail = _sanitize_error((res.stderr or res.stdout).strip())
                 raise CadWorkerError(f"CAD export failed: {detail}" if detail else "CAD export failed")
@@ -449,7 +534,7 @@ class SolidCraftWorker:
                 "--results",
                 "--quiet",
             ])
-            res = self._run_cli(args)
+            res = self._run_cli(args, cwd=root)
             if res.returncode:
                 raise CadWorkerError(self._format_build_error(res.stdout, res.stderr))
             for artifact in (out_sc, out_stl, out_step):

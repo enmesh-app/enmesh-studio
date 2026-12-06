@@ -63,14 +63,13 @@ class GeometricMeasurementTests(unittest.TestCase):
             ])
             cup_checks = cup_report["checks"]
             self.assertEqual([item["passed"] for item in cup_checks],
-                             [True, True, True, True, False, True, False])
+                             [True, True, True, True, False, False, False])
             self.assertEqual(cup_checks[1]["witness"]["from_mm"], 0.0)
             self.assertEqual(cup_checks[3]["witness"]["material_intervals_mm"], [[0.0, 2.0], [18.0, 20.0]])
             self.assertIn("bounded void", cup_checks[4]["reason"])
-            self.assertEqual(cup_checks[5]["scope"], "contributing_feature")
-            self.assertEqual(cup_checks[5]["witness"]["object_name"], "CupW")
+            self.assertIn("unavailable", cup_checks[5]["reason"])
             self.assertEqual(cup_checks[0]["scope"], "final_solid")
-            self.assertIn("does not contribute", cup_checks[6]["reason"])
+            self.assertIn("unavailable", cup_checks[6]["reason"])
 
             bore_script = {
                 "commands": [
@@ -100,6 +99,35 @@ class GeometricMeasurementTests(unittest.TestCase):
             )
             self.assertTrue(direct[0]["passed"])
             self.assertAlmostEqual(direct[0]["measured_mm"], 6.0, places=1)
+
+    def test_feature_extent_requires_geometry_not_parameters(self) -> None:
+        features = [
+            {"name": "MainPad", "type": "Extrude", "suppressed": False,
+             "bbox_min": [0.0, 0.0, 0.0], "bbox_max": [10.0, 10.0, 4.0]},
+            {"name": "SuppressedPad", "type": "Extrude", "suppressed": True,
+             "bbox_min": [0.0, 0.0, 0.0], "bbox_max": [100.0, 10.0, 4.0]},
+        ]
+        parameters = [{"name": "W", "value": 100.0, "unit": "mm"}]
+        results = check_dimensions(
+            [0.0, 0.0, 0.0],
+            [10.0, 10.0, 4.0],
+            [],
+            [
+                {"name": "pad width", "kind": "feature_extent", "axis": "x", "feature_name": "MainPad",
+                 "origin_mm": [0, 0, 0], "anchor_mm": 0, "target_mm": 10.0, "tolerance_mm": 0.1},
+                {"name": "unused param", "kind": "feature_extent", "axis": "x", "feature_name": "W",
+                 "origin_mm": [0, 0, 0], "anchor_mm": 0, "target_mm": 100.0, "tolerance_mm": 0.1},
+                {"name": "suppressed pad", "kind": "feature_extent", "axis": "x", "feature_name": "SuppressedPad",
+                 "origin_mm": [0, 0, 0], "anchor_mm": 0, "target_mm": 100.0, "tolerance_mm": 0.1},
+            ],
+            parameters=parameters,
+            features=features,
+        )
+        self.assertEqual([item["passed"] for item in results], [True, False, False])
+        self.assertEqual(results[0]["scope"], "contributing_feature")
+        self.assertEqual(results[0]["witness"]["object_name"], "MainPad")
+        self.assertIn("unavailable", results[1]["reason"])
+        self.assertIn("unavailable", results[2]["reason"])
 
 
 if __name__ == "__main__":
