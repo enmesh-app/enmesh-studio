@@ -1,4 +1,4 @@
-"""Offline FreeCAD export, OrcaSlicer slicing, and executable G-code review.
+"""Offline SolidCraft export, OrcaSlicer slicing, and executable G-code review.
 
 The commands use local installations. No printer protocol is involved.
 """
@@ -15,8 +15,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from .cad_worker import CadWorkerError, SUPPORTED_DOCUMENT_SUFFIXES, SolidCraftWorker
 
-EXPORT_SCRIPT = Path(__file__).resolve().parent / "export_model.py"
 TOOL_COMMAND = re.compile(r"^T(\d{1,3})$", re.IGNORECASE)
 MOTION_COMMAND = re.compile(r"^G0?[123]\b", re.IGNORECASE)
 AXIS_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?=\s|$)"
@@ -62,32 +62,16 @@ def _run(command: list[str], *, env: dict[str, str] | None = None, timeout: int)
         raise PipelineError(f"{Path(command[0]).name} exited with status {completed.returncode}: {detail}")
 
 
-def _freecad_launch(freecad: str, env: dict[str, str]) -> Path:
-    program = Path(freecad)
-    if "FreeCAD.app" in program.parts:
-        index = program.parts.index("FreeCAD.app")
-        resources = Path(*program.parts[:index + 1]) / "Contents" / "Resources"
-        if (resources / "bin" / "python").is_file():
-            program = resources / "bin" / "python"
-            env["PYTHONPATH"] = str(resources / "lib") + os.pathsep + env.get("PYTHONPATH", "")
-    return program
-
-
-def inspect_model(source: Path, *, freecad: str) -> dict[str, Any]:
-    """Measure an imported model and return a bounded CAD-derived mesh."""
+def inspect_model(source: Path, *, solidcraft: str | None = None) -> dict[str, Any]:
+    """Measure an imported CAD model (.sc, .step, .stp) and return a bounded mesh."""
     if not source.is_file() or not 0 < source.stat().st_size <= 32 * 1024 * 1024:
-        raise PipelineError("The FreeCAD model is empty or too large.")
-    with tempfile.TemporaryDirectory(prefix="model-preview-") as temporary:
-        result = Path(temporary) / "preview.json"
-        env = os.environ.copy()
-        env["FCAD_INPUT"] = str(source)
-        env.pop("STL_OUTPUT", None)
-        env["PREVIEW_OUTPUT"] = str(result)
-        program = _freecad_launch(freecad, env)
-        _run([str(program), str(EXPORT_SCRIPT)], env=env, timeout=120)
-        report = json.loads(result.read_text(encoding="utf-8"))
-        report["source_sha256"] = _digest(source)
-        return report
+        raise PipelineError("The CAD model is empty or too large.")
+    try:
+        report = SolidCraftWorker.from_env(solidcraft).inspect(source)
+    except CadWorkerError as error:
+        raise PipelineError(str(error)) from error
+    report["source_sha256"] = _digest(source)
+    return report
 
 
 def inspect_gcode(path: Path) -> dict[str, Any]:
@@ -152,16 +136,13 @@ def inspect_gcode(path: Path) -> dict[str, Any]:
     }
 
 
-def export_stl(source: Path, stl: Path, freecad: str) -> None:
-    if not EXPORT_SCRIPT.is_file():
-        raise PipelineError("The FreeCAD export script is missing.")
-    env = os.environ.copy()
-    env["FCAD_INPUT"] = str(source)
-    env["STL_OUTPUT"] = str(stl)
-    freecad_program = _freecad_launch(freecad, env)
-    _run([str(freecad_program), str(EXPORT_SCRIPT)], env=env, timeout=180)
+def export_stl(source: Path, stl: Path, solidcraft: str | None = None) -> None:
+    try:
+        SolidCraftWorker.from_env(solidcraft).export_mesh(source, stl)
+    except CadWorkerError as error:
+        raise PipelineError(str(error)) from error
     if not stl.is_file() or stl.stat().st_size == 0:
-        raise PipelineError("FreeCAD did not produce a nonempty mesh.")
+        raise PipelineError("SolidCraft did not produce a nonempty mesh.")
 
 
 def run_job(
@@ -169,20 +150,20 @@ def run_job(
     source: Path,
     profile: dict[str, Any],
     *,
-    freecad: str,
+    solidcraft: str | None = None,
     orca: str,
     inspected_mesh: Path | None = None,
     expected_mesh_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Generate one reviewed G-code file from an FCStd document.
+    """Generate one reviewed G-code file from a SolidCraft (.sc) or STEP document.
 
     The caller owns the job directory and source file. A failed attempt leaves
     the source untouched and publishes neither output.gcode nor review.json.
     """
     job_dir = Path(job_dir).resolve()
     source = Path(source).resolve()
-    if source.suffix.lower() != ".fcstd" or not source.is_file():
-        raise PipelineError("Select an existing FreeCAD .FCStd document.")
+    if source.suffix.lower() not in SUPPORTED_DOCUMENT_SUFFIXES or not source.is_file():
+        raise PipelineError("Select an existing SolidCraft .sc or .step document.")
     if not source.is_relative_to(job_dir):
         raise PipelineError("The source must be inside the job directory.")
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -201,8 +182,6 @@ def run_job(
             json.loads(setting.read_text(encoding="utf-8"))
         except (UnicodeError, ValueError) as error:
             raise PipelineError(f"The selected Orca profile is invalid JSON: {setting.name}") from error
-    if inspected_mesh is None and not EXPORT_SCRIPT.is_file():
-        raise PipelineError("The FreeCAD export script is missing.")
     if (inspected_mesh is None) != (expected_mesh_sha256 is None):
         raise PipelineError("The inspected mesh and digest must be supplied together.")
 
@@ -213,7 +192,7 @@ def run_job(
         sliced = work / "orca"
         sliced.mkdir()
         if inspected_mesh is None:
-            export_stl(source, stl, freecad)
+            export_stl(source, stl, solidcraft)
         else:
             inspected_mesh = Path(inspected_mesh).resolve()
             if not inspected_mesh.is_relative_to(job_dir) or not inspected_mesh.is_file():
@@ -222,7 +201,7 @@ def run_job(
                 raise PipelineError("The inspected mesh changed before slicing.")
             shutil.copyfile(inspected_mesh, stl)
         if not stl.is_file() or stl.stat().st_size == 0:
-            raise PipelineError("FreeCAD did not produce a nonempty mesh.")
+            raise PipelineError("SolidCraft did not produce a nonempty mesh.")
         command = [
             orca,
             str(stl),

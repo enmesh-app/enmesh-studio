@@ -15,14 +15,15 @@ def main() -> None:
     parser.add_argument("--catalog-version", default=os.environ.get("STUDIO_ORCA_CATALOG_VERSION", ""),
                         help="Release or commit of the installed JSON catalog, recorded with saved profiles")
     parser.add_argument("--data-dir", type=Path, required=True, help="Directory for private jobs")
-    parser.add_argument("--freecad", required=True, help="Path to FreeCADCmd")
+    parser.add_argument("--solidcraft", default=os.environ.get("STUDIO_SOLIDCRAFT_BIN"),
+                        help="Path or command for solidcraft-cli (defaults to auto-discovery or uvx solidcraft)")
     parser.add_argument("--orca", required=True, help="Path to the OrcaSlicer executable")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--listen", default="127.0.0.1", help="IPv4 address to bind")
     parser.add_argument("--public-origin", help="Exact HTTPS origin for the authenticated proxy")
     parser.add_argument("--trusted-proxy", help="IP address of the authenticated reverse proxy")
     args = parser.parse_args()
-    serve(args.profiles, args.data_dir, args.freecad, args.orca, args.port,
+    serve(args.profiles, args.data_dir, args.solidcraft, args.orca, args.port,
           listen=args.listen, public_origin=args.public_origin, trusted_proxy=args.trusted_proxy,
           catalog_root=args.catalog_root, catalog_version=args.catalog_version)
 

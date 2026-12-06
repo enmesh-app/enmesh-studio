@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from workbench.cad_worker import CadWorkerError
-from workbench.cad_worker.mcp import HostedFreeCAD
+from workbench.cad_worker.mcp import HostedSolidCraft
 from workbench.cad_worker.mcp_server import Handler
 from workbench.projects import CadSettings
 
@@ -50,18 +50,21 @@ class HostedCADTests(unittest.TestCase):
         self.assertEqual(settings.selected(), "local")
         settings.select("hosted")
         client = CadSettings(self.root).worker()
-        self.assertIsInstance(client, HostedFreeCAD)
+        self.assertIsInstance(client, HostedSolidCraft)
         self.assertEqual(json.loads(settings.path.read_text()), {"backend": "hosted"})
         b64 = lambda value: base64.b64encode(value).decode()
         self.worker._request.return_value = {"ok": True, "mesh": b64(b"mesh"), "document": b64(b"model"),
-                                             "report": {"checks": []}}
+                                             "step": b64(b"ISO-10303-21;"), "report": {"checks": []}}
         folder = self.root / "out"
-        client.build("doc.recompute()", None, folder, [])
-        self.assertEqual((folder / "model.FCStd").read_bytes(), b"model")
-        self.assertEqual(client.inspect(folder / "model.FCStd"), {"checks": []})
-        client.export_mesh(folder / "model.FCStd", self.root / "export.stl")
+        script = json.dumps({"commands": [{"command": "solid.box", "params": {"length": 10, "width": 10, "height": 5}}]})
+        client.build(script, None, folder, [])
+        self.assertEqual((folder / "model.sc").read_bytes(), b"model")
+        self.assertEqual((folder / "model.step").read_bytes(), b"ISO-10303-21;")
+        self.assertEqual(client.inspect(folder / "model.sc"), {"checks": []})
+        client.export_mesh(folder / "model.sc", self.root / "export.stl")
         self.assertEqual((self.root / "export.stl").read_bytes(), b"mesh")
-        self.assertEqual(self.worker._request.call_args.args[0], {"operation": "inspect", "parent": b64(b"model")})
+        self.assertEqual(self.worker._request.call_args.args[0],
+                         {"operation": "inspect", "parent": b64(b"model"), "parent_format": "sc"})
 
     def test_rejected_credential_keeps_previous_selection(self):
         (self.root / "token").write_text("z" * 32)

@@ -2,25 +2,25 @@
 
 # Enmesh Studio
 
-Turn a part description into an editable FreeCAD model, inspect it in your browser, and slice with OrcaSlicer.
+Turn a part description into an editable SolidCraft (`solidcore`) model, inspect it in your browser, and slice with OrcaSlicer.
 
 [Website](https://enmesh.app) · [Documentation](https://enmesh.app/docs/studio/) · [Enmesh Hub](https://github.com/enmesh-app/enmesh) · [Quick Start](#quick-start).
 
-Describe a functional part in plain English or import an existing FreeCAD file. Edit features in the browser or desktop FreeCAD, inspect the measured shape, and generate OrcaSlicer G-code with a review report.
+Describe a functional part in plain English or import a `.sc` or `.step` file. Edit features in the browser or desktop editor, inspect the measured shape, and generate OrcaSlicer G-code with a review report.
 
 ## Highlights
 
-- Describe parts and edits in plain English while an isolated FreeCAD worker builds editable single-solid `.FCStd` revisions with measured previews.
-- Click Open in FreeCAD on any revision to edit locally. Saving imports a child revision back into the same project.
-- Pick machines, nozzles, processes, and filaments from your local OrcaSlicer preset catalog or import custom JSON presets without touching desktop slicer files.
+- Describe parts and edits in plain English. The local SolidCraft runner executes JSON commands and exports editable `.sc`, `.step`, and `.stl` files.
+- Open any revision for desktop editing and sync child revisions back into the same project.
+- Pick machines, nozzles, processes, and filaments from your local OrcaSlicer preset catalog or import custom JSON presets without altering desktop slicer files.
 - Save a full review report with each slice recording source revision, preset snapshots, parsed G-code data, and SHA-256 checksums.
-- Run locally on loopback with no external services, or place an HTTPS proxy in front with optional OIDC (`viewer` and `maker` group roles).
-- Push editable `.FCStd` and `.stl` revisions to Enmesh Hub (or Manyfold), and send byte-matched G-code to external tools such as Printbuddy.
+- Run locally on loopback with zero external services, or place an HTTPS proxy in front with optional OIDC (`viewer` and `maker` group roles).
+- Push `.sc`, `.step`, and `.stl` revisions to Enmesh Hub (or Manyfold), and send byte-matched G-code to external tools such as Printbuddy.
 
 ## How It Works
 
-1. Chat through a single-solid part with the CAD assistant, or upload an `.FCStd` model.
-2. Inspect measured dimensions and renders, ask for feature edits, or click Open in FreeCAD to edit locally.
+1. Chat through a single-solid part with the CAD assistant, or upload a `.sc` or `.step` model.
+2. Inspect measured dimensions and renders, ask for feature edits, or open the `.sc` document for local editing.
 3. Select a saved OrcaSlicer profile in the browser and slice G-code with a snapshot of all preset files.
 4. Review the slice report, download G-code, save the revision to Enmesh Hub, or upload the slice to your library.
 
@@ -30,13 +30,13 @@ Describe a functional part in plain English or import an existing FreeCAD file. 
 | :---: | :--- | :--- | :--- |
 | <img src="docs/assets/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | [Enmesh Hub](https://github.com/enmesh-app/enmesh) | Self-hosted 3D parts library, archive VFS, Three.js viewer, and Integration Hub | Milestone 1 Live |
 | <img src="docs/assets/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | Enmesh Capture | Browser extension for saving models, attributions, and Patreon or Tribes packs | In Progress |
-| <img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | Enmesh Studio (this repo) | Conversational FreeCAD and OrcaSlicer CAD workbench pushing revisions to Enmesh Hub | Active |
+| <img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | Enmesh Studio (this repo) | Conversational SolidCraft and OrcaSlicer workbench pushing revisions to Enmesh Hub | Active |
 
-Enmesh Studio connects with FreeCAD, OrcaSlicer, Manyfold, and Printbuddy over CLI commands and open HTTP APIs. Enmesh is independent and is not affiliated with or endorsed by those projects.
+Enmesh Studio connects with SolidCraft (`solidcore`), OrcaSlicer, Manyfold, and Printbuddy over CLI commands and open HTTP APIs. Enmesh is independent and is not affiliated with or endorsed by those projects.
 
 ## Quick Start
 
-Prerequisites: Python 3.11+, an isolated [CAD worker](docs/cad-worker.md), and an installed `OrcaSlicer` binary. FreeCAD and OrcaSlicer remain separate external programs under their own licenses.
+Prerequisites: Python 3.11+, `solidcraft-cli` (or `uvx solidcraft`), and an installed `OrcaSlicer` binary. SolidCraft and OrcaSlicer remain separate external programs under their own licenses.
 
 ```bash
 git clone https://github.com/enmesh-app/enmesh-studio.git
@@ -48,10 +48,11 @@ export OPENAI_API_KEY="sk-..."
 # Start Enmesh Studio on loopback
 python3 -m workbench \
   --data-dir /path/to/studio-data \
-  --freecad /path/to/FreeCAD \
   --orca /path/to/OrcaSlicer \
   --port 8765
 ```
+
+If `solidcraft-cli` and `uvx` sit outside `PATH`, pass `--solidcraft /path/to/solidcraft-cli` or set `STUDIO_SOLIDCRAFT_BIN`.
 
 Open `http://127.0.0.1:8765/`, save a slicing profile under Printer profiles, and start describing or importing a part. See the [Documentation](#documentation) guides below for catalog, OIDC, desktop, and Hub steps.
 
@@ -60,11 +61,11 @@ Open `http://127.0.0.1:8765/`, save a slicing profile under Printer profiles, an
 | Guide | Covers |
 | :--- | :--- |
 | [Configuration and Deployment](docs/configuration.md) | CLI flags, OrcaSlicer catalog, reverse proxy, OIDC roles, assistant setup, and slice reports |
-| [Desktop Editing and Integrations](docs/integrations.md) | FreeCAD Desktop sync (`ENMESH_DESKTOP_*`), Enmesh Hub uploads, and Printbuddy handoffs |
-| [Isolated CAD Worker](docs/cad-worker.md) | Containerized FreeCAD worker setup, Unix socket, and hosted worker mode |
-| [Conversational CAD](docs/conversational-cad.md) | Modeling assistant workflow, geometry revisions, and prompt architecture |
+| [Desktop Editing and Integrations](docs/integrations.md) | Desktop sync (`ENMESH_DESKTOP_*`), Enmesh Hub uploads, and Printbuddy handoffs |
+| [CAD Worker and Hosted MCP](docs/cad-worker.md) | SolidCraft CLI runner setup, single-solid validation, STL ray checks, and hosted MCP mode |
+| [Conversational CAD](docs/conversational-cad.md) | Modeling assistant workflow, JSON command scripts, and revision history |
 | [Design Workspace](docs/design-workspace.md) | Browser workspace layout, previews, and revision history |
-| [Desktop Companion](desktop/README.md) | Installing the FreeCAD desktop workbench |
+| [Desktop Companion](desktop/README.md) | Configuring shared desktop `.sc` exchange sessions |
 
 ## Local Development
 
@@ -72,7 +73,7 @@ Open `http://127.0.0.1:8765/`, save a slicing profile under Printer profiles, an
 # Install optional OIDC dependencies (for full test coverage)
 python3 -m pip install -r requirements-oidc.txt
 
-# Run the unit test suite
+# Run the unit and live SolidCraft test suite
 python3 -m unittest discover -s tests
 
 # Optional mobile UI regression (requires Playwright for Python + WebKit)
@@ -82,17 +83,17 @@ python3 tests/ui_browser.py
 ```text
 enmesh-studio/
 ├── workbench/
-│   ├── cad_worker/         # Isolated FreeCAD worker & geometry exporter
+│   ├── cad_worker/         # SolidCraft CLI runner, STL ray checks, & hosted MCP client
 │   ├── static/             # Browser UI (SPA)
 │   ├── adviser.py          # Conversational CAD assistant
 │   ├── auth.py             # OIDC & reverse-proxy authentication
-│   ├── desktop_exchange.py # FreeCAD desktop round-trip sync
+│   ├── desktop_exchange.py # Desktop .sc round-trip exchange
 │   ├── manyfold.py         # Enmesh Hub / Manyfold v0 upload client
 │   ├── orca_catalog.py     # Offline OrcaSlicer preset catalog
-│   ├── pipeline.py         # FreeCAD → OrcaSlicer slice pipeline & review report
+│   ├── pipeline.py         # SolidCraft -> OrcaSlicer slice pipeline & review report
 │   ├── printbuddy.py       # Byte-verified Printbuddy G-code handoff client
 │   └── web.py              # HTTP server & API routes
-├── desktop/                # FreeCAD desktop companion workbench
+├── desktop/                # Desktop companion exchange documentation
 ├── tests/                  # Python unittest suite & UI regression
 └── docs/                   # Configuration, integrations, CAD worker, and style guides
 ```

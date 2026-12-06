@@ -26,11 +26,11 @@ class WebMilestoneTests(unittest.TestCase):
         self.profile_path = self.root / "profiles.json"
         profile = {"id": "example", "name": "Example printer", **self.profile_files}
         self.profile_path.write_text(json.dumps([profile]), encoding="utf-8")
-        worker_patch = patch("workbench.cad_worker.CadWorker.from_env")
+        worker_patch = patch("workbench.cad_worker.SolidCraftWorker.from_env")
         self.worker = worker_patch.start().return_value
         self.addCleanup(worker_patch.stop)
         self.worker.export_mesh.side_effect = lambda source, mesh: mesh.write_bytes(b"inspected STL")
-        self.store = JobStore(self.root / "jobs", _load_profiles(self.profile_path), "freecad", "orca")
+        self.store = JobStore(self.root / "jobs", _load_profiles(self.profile_path), "solidcraft", "orca")
         self.server = LocalServer(("127.0.0.1", 0), self.store)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -67,16 +67,21 @@ class WebMilestoneTests(unittest.TestCase):
         with patch.object(self.worker, "inspect", return_value=report) as inspect:
             status, result = self.request("POST", "/api/models/preview", body=b"cad",
                                           headers={"Content-Type": "application/octet-stream",
-                                                   "X-File-Name": "cup.FCStd"})
+                                                   "X-File-Name": "cup.sc"})
         self.assertEqual((status, result), (200, report))
         inspect.assert_called_once()
+        with patch.object(self.worker, "inspect", return_value=report):
+            status, _ = self.request("POST", "/api/models/preview", body=b"step",
+                                     headers={"Content-Type": "application/octet-stream",
+                                              "X-File-Name": "bracket.step"})
+            self.assertEqual(status, 200)
         status, _ = self.request("POST", "/api/models/preview", body=b"cad",
                                  headers={"Content-Type": "application/octet-stream",
-                                          "X-File-Name": "../cup.FCStd"})
+                                          "X-File-Name": "../cup.sc"})
         self.assertEqual(status, 400)
 
     def test_upload_review_download_and_profile_snapshot(self):
-        def fake_run(job_dir, source, profile, *, freecad, orca, inspected_mesh, expected_mesh_sha256):
+        def fake_run(job_dir, source, profile, *, solidcraft, orca, inspected_mesh, expected_mesh_sha256):
             self.assertEqual(source.read_bytes(), b"model")
             self.assertEqual(Path(profile["machine"]).read_text(), '{"name":"example"}')
             (job_dir / "output.gcode").write_text("G1 X1\nT0\n", encoding="utf-8")
@@ -88,11 +93,11 @@ class WebMilestoneTests(unittest.TestCase):
             }
         with patch("workbench.web.run_job", side_effect=fake_run):
             status, submitted = self.request("POST", "/api/jobs", body=b"model", headers={
-                "Content-Type": "application/octet-stream", "X-File-Name": "example.FCStd", "X-Profile-Id": "example",
+                "Content-Type": "application/octet-stream", "X-File-Name": "example.sc", "X-Profile-Id": "example",
             })
             self.assertEqual(status, 202)
             job = self.wait_for_status(submitted["id"], "ready")
-        self.assertEqual(job["source_name"], "example.FCStd")
+        self.assertEqual(job["source_name"], "example.sc")
         self.assertEqual(job["review"]["review"]["tools"][0]["tool"], 0)
         self.assertEqual(self.request("GET", f"/api/jobs/{job['id']}/gcode"), (200, b"G1 X1\nT0\n"))
         self.assertEqual((self.root / "jobs" / job["id"] / "profile.json").is_file(), True)
@@ -100,16 +105,17 @@ class WebMilestoneTests(unittest.TestCase):
 
     def test_manyfold_save_reuses_revision_receipt(self):
         project_id, revision_id = "a" * 32, "b" * 32
-        source = self.root / "model.FCStd"
+        source = self.root / "model.sc"
         source.write_bytes(b"editable")
         self.server.projects = Mock()
         self.server.projects.revision.return_value = ({"id": revision_id}, source)
         self.server.projects.model_bytes.return_value = b"editable"
+        self.server.projects.step_bytes.return_value = b"step-data"
         self.server.projects.mesh_bytes.return_value = b"mesh"
         url = "https://models.example.test/models/result"
 
         def publish(name, files, mark_pending):
-            self.assertEqual([item.read_bytes() for item in files], [b"editable", b"mesh"])
+            self.assertEqual([item.read_bytes() for item in files], [b"editable", b"step-data", b"mesh"])
             mark_pending()
             self.assertTrue(json.loads(source.with_name("manyfold.json").read_text())["pending"])
             return url
@@ -130,7 +136,7 @@ class WebMilestoneTests(unittest.TestCase):
         content = b"; G-code\nG1 X1\n"
         digest = hashlib.sha256(content).hexdigest()
         (folder / "output.gcode").write_bytes(content)
-        (folder / "job.json").write_text(json.dumps({"id": identifier, "status": "ready", "source_name": "Fit coupon.FCStd",
+        (folder / "job.json").write_text(json.dumps({"id": identifier, "status": "ready", "source_name": "Fit coupon.sc",
             "review": {"artifact": {"size": len(content), "sha256": digest}}}))
         origin = "http://127.0.0.1:18080"
         result = {"id": 42, "url": origin + "/gcode-viewer?library_file=42"}
@@ -197,7 +203,7 @@ class WebMilestoneTests(unittest.TestCase):
 
     def test_failed_job_can_retry_with_original_profile(self):
         attempts = [RuntimeError("temporary failure"), {"status": "review_ready", "review": {}}]
-        def fake_run(job_dir, source, profile, *, freecad, orca, inspected_mesh, expected_mesh_sha256):
+        def fake_run(job_dir, source, profile, *, solidcraft, orca, inspected_mesh, expected_mesh_sha256):
             outcome = attempts.pop(0)
             if isinstance(outcome, Exception):
                 raise outcome
@@ -206,7 +212,7 @@ class WebMilestoneTests(unittest.TestCase):
             return outcome
         with patch("workbench.web.run_job", side_effect=fake_run):
             status, submitted = self.request("POST", "/api/jobs", body=b"model", headers={
-                "Content-Type": "application/octet-stream", "X-File-Name": "example.FCStd", "X-Profile-Id": "example",
+                "Content-Type": "application/octet-stream", "X-File-Name": "example.sc", "X-Profile-Id": "example",
             })
             self.assertEqual(status, 202)
             self.wait_for_status(submitted["id"], "failed")
@@ -217,7 +223,7 @@ class WebMilestoneTests(unittest.TestCase):
 
     def test_second_server_cannot_recover_an_active_job_directory(self):
         with self.assertRaisesRegex(RuntimeError, "already in use"):
-            JobStore(self.root / "jobs", _load_profiles(self.profile_path), "freecad", "orca")
+            JobStore(self.root / "jobs", _load_profiles(self.profile_path), "solidcraft", "orca")
 
     def test_restart_recovers_published_slice_and_retries_partial_slice(self):
         import hashlib
@@ -231,7 +237,7 @@ class WebMilestoneTests(unittest.TestCase):
         partial = self.root / "jobs" / ("b" * 32)
         partial.mkdir()
         (partial / "output.gcode").write_bytes(b"partial")
-        (partial / "source.FCStd").write_bytes(b"model")
+        (partial / "source.sc").write_bytes(b"model")
         (partial / "profile.json").write_text(json.dumps({"id": "example", "name": "Example printer", **self.profile_files}))
         (partial / "job.json").write_text(json.dumps({"id": "b" * 32, "status": "processing", "created_at": "2026-01-01"}))
         corrupt = self.root / "jobs" / ("c" * 32)
@@ -242,7 +248,7 @@ class WebMilestoneTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.store.close()
-        recovered = JobStore(self.root / "jobs", _load_profiles(self.profile_path), "freecad", "orca")
+        recovered = JobStore(self.root / "jobs", _load_profiles(self.profile_path), "solidcraft", "orca")
         try:
             self.assertEqual(recovered.get("a" * 32)["status"], "ready")
             self.assertEqual(recovered.get("b" * 32)["status"], "interrupted")
@@ -298,9 +304,9 @@ class WebMilestoneTests(unittest.TestCase):
     def test_origin_host_and_upload_limits(self):
         self.assertEqual(self.request("GET", "/api/profiles")[0], 200)
         self.assertEqual(self.request("GET", "/", headers={"Host": "external.example"})[0], 403)
-        common = {"Content-Type": "application/octet-stream", "X-File-Name": "example.FCStd", "X-Profile-Id": "example"}
+        common = {"Content-Type": "application/octet-stream", "X-File-Name": "example.sc", "X-Profile-Id": "example"}
         self.assertEqual(self.request("POST", "/api/jobs", body=b"model", headers={**common, "Origin": "https://external.example"})[0], 403)
-        self.assertEqual(self.request("POST", "/api/jobs", body=b"model", headers={**common, "X-File-Name": "../example.FCStd"})[0], 400)
+        self.assertEqual(self.request("POST", "/api/jobs", body=b"model", headers={**common, "X-File-Name": "../example.sc"})[0], 400)
         self.assertEqual(self.request("POST", "/api/jobs", body=b"model", headers={**common, "X-Profile-Id": "unknown"})[0], 400)
 
     def test_oidc_session_enforces_viewer_and_maker_roles(self):
@@ -333,8 +339,9 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertEqual(self.request("GET", runs + "/latest")[0], 401)
         self.assertEqual(self.request("GET", runs + "/latest", headers=headers), (200, None))
         self.assertEqual(self.request("POST", runs, headers=headers, body=b"{}")[0], 403)
-        self.assertEqual(self.request("POST", runs, headers=maker,
-                         body=json.dumps({"request_id": "qa", "revision_id": None, "message": "A part"}).encode())[0], 503)
+        with patch.dict("os.environ", {"STUDIO_SOLIDCRAFT_BIN": "/definitely/missing/solidcraft-cli"}):
+            self.assertEqual(self.request("POST", runs, headers=maker,
+                             body=json.dumps({"request_id": "qa", "revision_id": None, "message": "A part"}).encode())[0], 503)
         self.assertEqual(self.request("POST", "/auth/logout", headers=maker), (200, {"ok": True}))
         self.assertEqual(auth.logged_out, ["maker"])
 

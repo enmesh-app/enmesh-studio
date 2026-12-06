@@ -1,4 +1,4 @@
-"""Durable local conversations and immutable FreeCAD model revisions."""
+"""Durable local conversations and immutable SolidCraft model revisions."""
 
 from __future__ import annotations
 
@@ -59,8 +59,9 @@ def _save(path: Path, record: dict) -> None:
 class CadSettings:
     """One persisted backend selection for this workspace."""
 
-    def __init__(self, data_dir):
+    def __init__(self, data_dir, solidcraft: str | None = None):
         self.path = Path(data_dir) / "cad-settings.json"
+        self.solidcraft = solidcraft
 
     def selected(self):
         try:
@@ -69,13 +70,13 @@ class CadSettings:
             return "local"
 
     def worker(self, backend=None):
-        from .cad_worker import CadWorker, CadWorkerError
-        from .cad_worker.mcp import HostedFreeCAD
+        from .cad_worker import CadWorkerError, SolidCraftWorker
+        from .cad_worker.mcp import HostedSolidCraft
         backend = self.selected() if backend is None else backend
         if backend == "local":
-            return CadWorker.from_env()
+            return SolidCraftWorker.from_env(self.solidcraft)
         if backend == "hosted":
-            return HostedFreeCAD()
+            return HostedSolidCraft()
         raise CadWorkerError("Unknown CAD backend.")
 
     def select(self, backend):
@@ -86,12 +87,12 @@ class CadSettings:
 
 
 class ProjectStore:
-    def __init__(self, data_dir: Path, freecad: str, *, design_fn=None, worker=None):
+    def __init__(self, data_dir: Path, solidcraft: str | None = None, *, design_fn=None, worker=None):
         self.root = data_dir.expanduser().resolve() / "projects"
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.root.chmod(0o700)
-        self.freecad = freecad
-        self.cad = CadSettings(self.root.parent)
+        self.solidcraft = solidcraft
+        self.cad = CadSettings(self.root.parent, solidcraft=solidcraft)
         self._design_fn = design_fn
         self._worker = worker
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="design-run")
@@ -209,7 +210,7 @@ class ProjectStore:
         revision = next((entry for entry in record["revisions"] if entry["id"] == revision_id), None)
         if revision is None:
             raise FileNotFoundError("Revision not found")
-        model = self._folder(identifier) / "revisions" / revision_id / "model.FCStd"
+        model = self._folder(identifier) / "revisions" / revision_id / "model.sc"
         if model.is_symlink() or not model.is_file():
             raise FileNotFoundError("Revision model not found")
         return revision, model
@@ -221,11 +222,24 @@ class ProjectStore:
             raise ValueError("The saved model does not match its revision record")
         return content
 
+    def step_bytes(self, identifier: str, revision_id: str) -> bytes | None:
+        revision, _ = self.revision(identifier, revision_id)
+        expected = revision.get("step_sha256")
+        if not isinstance(expected, str):
+            return None
+        step = self._folder(identifier) / "revisions" / revision_id / "model.step"
+        if step.is_symlink() or not step.is_file():
+            raise ValueError("The saved STEP export is missing")
+        content = step.read_bytes()
+        if not content or hashlib.sha256(content).hexdigest() != expected:
+            raise ValueError("The saved STEP export does not match its revision record")
+        return content
+
     def mesh_bytes(self, identifier: str, revision_id: str) -> bytes | None:
         revision, _ = self.revision(identifier, revision_id)
         expected = revision.get("mesh_sha256")
         if expected is None:
-            return None  # Legacy revisions use the original FreeCAD export path.
+            return None
         mesh = self._folder(identifier) / "revisions" / revision_id / "model.stl"
         if mesh.is_symlink() or not mesh.is_file():
             raise ValueError("The saved mesh is missing")
@@ -381,15 +395,18 @@ class ProjectStore:
                 parent_model = None
                 parent_context = None
             else:
-                parent_model = folder / "revisions" / parent["id"] / "model.FCStd"
+                parent_model = folder / "revisions" / parent["id"] / "model.sc"
                 if hashlib.sha256(parent_model.read_bytes()).hexdigest() != run["parent_source_sha256"]:
                     raise ValueError("The parent revision changed before the design started")
-                prior_program = parent_model.parent / "program.py"
+                prior_program = parent_model.parent / "program.json"
                 program = prior_program.read_text(encoding="utf-8") if prior_program.is_file() and not prior_program.is_symlink() else None
                 if program and hashlib.sha256(program.encode()).hexdigest() != parent.get("program_sha256"):
                     raise ValueError("The parent design program changed")
+                parent_report = parent.get("report") if isinstance(parent.get("report"), dict) else {}
                 parent_context = ({"measurements": parent.get("measurements", {}),
-                                   "features": parent.get("features", []), "checks": parent.get("checks", []),
+                                   "features": parent.get("features", []),
+                                   "parameters": parent_report.get("parameters", []),
+                                   "checks": parent.get("checks", []),
                                    "source_sha256": parent["source_sha256"], "program": program}
                                   if isinstance(parent.get("report"), dict) else None)
             if self._design_fn is None:
@@ -436,11 +453,13 @@ class ProjectStore:
                 _save(folder / "runs" / f".{run_id}.diagnostics", {"attempts": diagnostics})
             revision = None
             if result["state"] == "ready":
-                model, mesh = temp / "model.FCStd", temp / "model.stl"
+                model, mesh, step = temp / "model.sc", temp / "model.stl", temp / "model.step"
                 if any(p.is_symlink() or not p.is_file() or p.stat().st_size == 0 for p in (model, mesh)):
                     raise ValueError("The CAD worker did not produce a model and mesh")
                 if model.stat().st_size > 32 * 1024 * 1024 or mesh.stat().st_size > 64 * 1024 * 1024:
                     raise ValueError("The generated model or mesh exceeds the size limit")
+                if step.is_symlink() or (step.exists() and step.stat().st_size > 32 * 1024 * 1024):
+                    raise ValueError("The generated STEP export is invalid")
                 design_brief = result.get("design_brief")
                 if design_brief is not None and (not isinstance(design_brief, str) or not design_brief.strip() or len(design_brief) > 1000):
                     raise ValueError("The design brief is invalid")
@@ -457,7 +476,7 @@ class ProjectStore:
                 program = result.get("program")
                 if not isinstance(program, str) or hashlib.sha256(program.encode()).hexdigest() != result.get("program_sha256"):
                     raise ValueError("The generated program did not match its digest")
-                (temp / "program.py").write_text(program, encoding="utf-8")
+                (temp / "program.json").write_text(program, encoding="utf-8")
                 revision_id = uuid.uuid4().hex
                 report = result.get("report") or {}
                 if not isinstance(report, dict):
@@ -484,6 +503,8 @@ class ProjectStore:
                             "features": features, "preview": preview, "preview_sha256": preview_digest,
                             "checks": report.get("checks", []), "changed_features": changed_features,
                             "created_at": _now()}
+                if step.is_file() and step.stat().st_size > 0:
+                    revision["step_sha256"] = hashlib.sha256(step.read_bytes()).hexdigest()
                 if design_brief is not None:
                     revision["design_brief"] = design_brief
                 if visual_review_content is not None:
@@ -528,7 +549,7 @@ class ProjectStore:
         if not isinstance(save_id, str) or not PROJECT_ID.fullmatch(save_id):
             raise ValueError("Invalid save ID")
         if not isinstance(source, bytes) or not source or len(source) > MAX_DOCUMENT:
-            raise ValueError("FreeCAD document must be between 1 byte and 32 MiB")
+            raise ValueError("SolidCraft document must be between 1 byte and 32 MiB")
 
         folder = self._folder(project_id)
         source_sha256 = hashlib.sha256(source).hexdigest()
@@ -555,13 +576,13 @@ class ProjectStore:
                 raise ProjectBusyError("A design is already running in this project")
             self.model_bytes(project_id, parent_id)
             if source_sha256 == parent["source_sha256"]:
-                raise ValueError("The FreeCAD model has no changes to save")
+                raise ValueError("The SolidCraft model has no changes to save")
 
             revision_id = uuid.uuid4().hex
             temp = folder / "revisions" / f".desktop-{revision_id}"
             temp.mkdir(mode=0o700)
             try:
-                model = temp / "model.FCStd"
+                model = temp / "model.sc"
                 mesh = temp / "model.stl"
                 with model.open("wb") as stream:
                     stream.write(source)

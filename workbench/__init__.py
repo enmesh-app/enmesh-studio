@@ -1,3 +1,1 @@
-"""Local model-to-review workflow for FreeCAD and OrcaSlicer."""
-
-__version__ = "0.1.0"  # x-release-please-version
+"""Local model-to-review workflow for SolidCraft and OrcaSlicer."""

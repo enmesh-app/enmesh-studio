@@ -42,7 +42,7 @@ class Projects:
         if save_id in self.saved:
             return self.saved[save_id]
         if expected_head != self.head:
-            raise ProjectRequestConflictError("Project changed while FreeCAD was open")
+            raise ProjectRequestConflictError("Project changed while the desktop editor was open")
         self.calls.append((project, parent, source, expected_head))
         revision = {"id": uuid.uuid4().hex}
         self.saved[save_id] = revision
@@ -64,7 +64,7 @@ class DesktopExchangeTests(unittest.TestCase):
     def _save(self, session, save_id=None, source=b"edited model"):
         identifier = save_id or uuid.uuid4().hex
         incoming = self.directory / session["id"] / "incoming"
-        (incoming / f"{identifier}.FCStd").write_bytes(source)
+        (incoming / f"{identifier}.sc").write_bytes(source)
         receipt = self.directory / session["id"] / "acknowledgements" / f"{identifier}.json"
         for _ in range(60):
             if receipt.exists():
@@ -75,7 +75,7 @@ class DesktopExchangeTests(unittest.TestCase):
     def test_save_is_a_child_revision_and_retry_does_not_duplicate(self):
         opened = self.exchange.open("project", self.projects.parent, "maker")
         self.assertEqual(opened, self.exchange.open("project", self.projects.parent, "maker"))
-        self.assertEqual((self.directory / opened["id"] / "source.FCStd").read_bytes(), self.projects.source)
+        self.assertEqual((self.directory / opened["id"] / "source.sc").read_bytes(), self.projects.source)
         request = json.loads((self.directory / opened["id"] / "request.json").read_text())
         self.assertEqual(request["source_sha256"], hashlib.sha256(self.projects.source).hexdigest())
         first = self._save(opened)
@@ -143,7 +143,7 @@ class DesktopExchangeTests(unittest.TestCase):
         attacker = self.base / "other"
         attacker.write_bytes(b"malicious model")
         save_id = uuid.uuid4().hex
-        (self.directory / opened["id"] / "incoming" / f"{save_id}.FCStd").symlink_to(attacker)
+        (self.directory / opened["id"] / "incoming" / f"{save_id}.sc").symlink_to(attacker)
         receipt = self.directory / opened["id"] / "acknowledgements" / f"{save_id}.json"
         for _ in range(60):
             if receipt.exists():
@@ -159,7 +159,7 @@ class DesktopExchangeTests(unittest.TestCase):
         outside = self.base / "outside"
         outside.mkdir()
         incoming.symlink_to(outside)
-        (outside / f"{uuid.uuid4().hex}.FCStd").write_bytes(b"untrusted")
+        (outside / f"{uuid.uuid4().hex}.sc").write_bytes(b"untrusted")
         time.sleep(0.6)
         self.assertEqual(self.projects.calls, [])
         self.assertEqual(len(list(outside.iterdir())), 1)

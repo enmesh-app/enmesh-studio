@@ -153,7 +153,7 @@ class ProfileStoreTests(unittest.TestCase):
 class ProfileApiTests(ProfileStoreTests):
     def setUp(self):
         super().setUp()
-        self.store = JobStore(self.root / "jobs", {"existing": self.legacy.copy()}, "freecad", "orca",
+        self.store = JobStore(self.root / "jobs", {"existing": self.legacy.copy()}, "solidcraft", "orca",
                               self.root, "2.5.3")
         self.server = LocalServer(("127.0.0.1", 0), self.store)
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -206,7 +206,7 @@ class ProfileApiTests(ProfileStoreTests):
                    "process": "Normal 0.20", "filament": "PLA"}
         first = self.store.profile_settings.save(request)
         with patch.object(self.store.executor, "submit"):
-            job = self.store.create("part.FCStd", b"model", first["id"])
+            job = self.store.create("part.sc", b"model", first["id"])
             self.store.profile_settings.save({**request, "name": "Another profile"})
         frozen = json.loads((self.store.job_path(job["id"]) / "profile.json").read_text())
         self.assertEqual(frozen["provenance"]["catalog_version"], "2.5.3")

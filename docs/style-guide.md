@@ -36,5 +36,5 @@ Suite logos live in `docs/assets/logos/`:
 - Write technical documentation and prose in plain English (`simple-english` skill): short sentences, active voice, simple tenses, condition before command, one word for one meaning, and zero filler words.
 - Run `ste_lint.py` on edited Markdown files before opening a pull request.
 - State exact observed behavior and never imply that a completed slice proves physical printer results.
-- Describe FreeCAD, OrcaSlicer, Manyfold, and Printbuddy as independent external tools integrated over CLI and HTTP APIs. Never call them partners.
+- Describe SolidCraft (`solidcore`), OrcaSlicer, Manyfold, and Printbuddy as independent external tools integrated over CLI and HTTP APIs. Never call them partners.
 - Follow [CONTRIBUTING.md](../CONTRIBUTING.md#conventional-commits) for every commit and PR title.

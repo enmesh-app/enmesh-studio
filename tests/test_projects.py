@@ -27,7 +27,7 @@ class ProjectApiTests(unittest.TestCase):
             files[name] = str(file)
         profiles = self.root / "profiles.json"
         profiles.write_text(json.dumps([{"id": "example", "name": "Example", **files}]))
-        self.store = JobStore(self.root / "jobs", _load_profiles(profiles), "freecad", "orca")
+        self.store = JobStore(self.root / "jobs", _load_profiles(profiles), "solidcraft", "orca")
         self.server = LocalServer(("127.0.0.1", 0), self.store)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -57,9 +57,10 @@ class ProjectApiTests(unittest.TestCase):
             if message == "Bad edit":
                 return {"state": "failed", "message": "Width must be positive"}
             width = 20 if parent_model is None else 30
-            (output / "model.FCStd").write_bytes(b"FCStd " + str(width).encode())
+            (output / "model.sc").write_bytes(b"SC " + str(width).encode())
             (output / "model.stl").write_bytes(b"solid test\nendsolid test\n")
-            program = f"make({width})"
+            (output / "model.step").write_bytes(b"ISO-10303-21;" + str(width).encode())
+            program = json.dumps({"commands": [{"command": "solid.box", "params": {"length": width}}]})
             return {"state": "ready", "message": "Preview ready.", "program": program,
                     "program_sha256": hashlib.sha256(program.encode()).hexdigest(),
                     "report": {"measurements": {"width_mm": width}, "features": [{"name": "Box", "width": width}],
@@ -79,20 +80,22 @@ class ProjectApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         first = project["revisions"][0]
         self.assertIsNone(first["parent_id"])
-        self.assertEqual(first["source_sha256"], hashlib.sha256(b"FCStd 20").hexdigest())
+        self.assertEqual(first["source_sha256"], hashlib.sha256(b"SC 20").hexdigest())
+        self.assertEqual(first["step_sha256"], hashlib.sha256(b"ISO-10303-21;20").hexdigest())
         status, project = self.request("POST", f"/api/projects/{pid}/messages", {"message": "Bad edit", "revision_id": first["id"]})
         self.assertEqual(status, 502)
         self.assertEqual(len(self.request("GET", f"/api/projects/{pid}")[1]["revisions"]), 1)
         self.assertIn("Width must be positive", self.request("GET", f"/api/projects/{pid}/runs/latest")[1]["message"])
-        self.assertEqual(self.request("GET", f"/api/projects/{pid}/revisions/{first['id']}/model"), (200, b"FCStd 20"))
+        self.assertEqual(self.request("GET", f"/api/projects/{pid}/revisions/{first['id']}/model"), (200, b"SC 20"))
+        self.assertEqual(self.request("GET", f"/api/projects/{pid}/revisions/{first['id']}/step"), (200, b"ISO-10303-21;20"))
         status, project = self.request("POST", f"/api/projects/{pid}/messages", {"message": "Make wider", "revision_id": first["id"]})
         self.assertEqual(status, 200)
         self.assertEqual(project["revisions"][-1]["parent_id"], first["id"])
         self.assertEqual(self.request("GET", "/api/projects")[1][0]["revision_count"], 2)
-        self.assertEqual(ProjectStore(self.root / "jobs", "freecad").get(pid)["messages"], project["messages"])
+        self.assertEqual(ProjectStore(self.root / "jobs", "solidcraft").get(pid)["messages"], project["messages"])
 
-        def fake_run(job_dir, source, profile, *, freecad, orca, **kwargs):
-            self.assertEqual(source.read_bytes(), b"FCStd 20")
+        def fake_run(job_dir, source, profile, *, solidcraft, orca, **kwargs):
+            self.assertEqual(source.read_bytes(), b"SC 20")
             self.assertEqual(kwargs["expected_mesh_sha256"], first["mesh_sha256"])
             (job_dir / "output.gcode").write_bytes(b"G1 X1\n")
             return {"source": {"sha256": hashlib.sha256(source.read_bytes()).hexdigest()}, "review": {}}
@@ -117,7 +120,7 @@ class ProjectApiTests(unittest.TestCase):
         def design(*, message, history, parent_model, parent_context, output, worker, progress):
             seen_contexts.append(parent_context)
             seen_histories.append(history)
-            (output / "model.FCStd").write_bytes(message.encode())
+            (output / "model.sc").write_bytes(message.encode())
             (output / "model.stl").write_bytes(b"solid test\nendsolid test\n")
             if parent_model is None:
                 (output / "visual-review.png").write_bytes(image)
@@ -175,7 +178,7 @@ class ProjectApiTests(unittest.TestCase):
     def test_async_run_replay_conflict_and_missing_worker(self):
         pid = self.request("POST", "/api/projects", {})[1]["id"]
         self.assertEqual(self.request("GET", f"/api/projects/{pid}/runs/latest"), (200, None))
-        with patch.dict("os.environ", {"STUDIO_CAD_SOCKET": ""}):
+        with patch.dict("os.environ", {"STUDIO_SOLIDCRAFT_BIN": "/definitely/missing/solidcraft-cli"}):
             self.assertEqual(self.request("POST", f"/api/projects/{pid}/runs", {"request_id": "unavailable", "message": "A bracket", "revision_id": None})[0], 503)
         self.server.projects._worker = object()
         histories = []

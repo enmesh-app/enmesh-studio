@@ -1,4 +1,4 @@
-"""Durable exchange between an enrolled FreeCAD desktop and project revisions."""
+"""Durable exchange between an enrolled SolidCraft desktop and project revisions."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ class DesktopExchange:
                         continue
                     try:
                         source = self.projects.model_bytes(record["project_id"], record["parent_id"])
-                        current = self._read_document(session, "source.FCStd")
+                        current = self._read_document(session, "source.sc")
                         if hashlib.sha256(current).digest() != hashlib.sha256(source).digest():
                             raise ValueError("Desktop source changed before publication")
                     except (OSError, ValueError):
@@ -115,7 +115,7 @@ class DesktopExchange:
                     finally:
                         os.close(child)
                     os.rmdir(directory_name, dir_fd=session)
-                for name in ("source.FCStd", "request.json", "closed.json"):
+                for name in ("source.sc", "request.json", "closed.json"):
                     try:
                         os.unlink(name, dir_fd=session)
                     except FileNotFoundError:
@@ -215,7 +215,7 @@ class DesktopExchange:
                         and record["state"] not in ("conflict", "expired")):
                     return self._public(record)
             if active:
-                raise ProjectBusyError("Close the current FreeCAD edit before opening another")
+                raise ProjectBusyError("Close the current desktop edit before opening another")
             identifier = uuid.uuid4().hex
             root = os.open(self.shared, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
@@ -225,7 +225,7 @@ class DesktopExchange:
             with self._shared_session(identifier) as session:
                 os.mkdir("incoming", mode=0o700, dir_fd=session)
                 os.mkdir("acknowledgements", mode=0o700, dir_fd=session)
-                self._write_once(session, "source.FCStd", source)
+                self._write_once(session, "source.sc", source)
             record = {"id": identifier, "project_id": project_id, "parent_id": parent_id,
                       "owner": owner, "head_at_open": head, "current_parent_id": parent_id,
                       "current_head": head, "revision_id": None, "state": "open", "message": "",
@@ -331,9 +331,9 @@ class DesktopExchange:
 
     def _process_files(self, record: dict, incoming: int, acknowledgements: int):
         for name in sorted(os.listdir(incoming)):
-            if not name.endswith(".FCStd"):
+            if not name.endswith(".sc"):
                 continue
-            save_id = name.removesuffix(".FCStd")
+            save_id = name.removesuffix(".sc")
             if not ID.fullmatch(save_id):
                 continue
             acknowledgement = f"{save_id}.json"
@@ -351,7 +351,7 @@ class DesktopExchange:
                     response = {"status": "conflict", "revision_id": None, "message": str(error)}
                 except (OSError, ValueError, RuntimeError) as error:
                     response = {"status": "error", "revision_id": None,
-                                "message": str(error)[:240] or "FreeCAD save failed validation"}
+                                "message": str(error)[:240] or "Desktop save failed validation"}
                 else:
                     response = {"status": "saved", "revision_id": revision["id"],
                                 "message": "Saved in Enmesh as a new revision"}

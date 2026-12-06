@@ -230,11 +230,11 @@ with sync_playwright() as playwright:
     assert page.locator('#reviewCard').is_hidden()
     assert page.locator('#importCard').is_visible()
     assert page.locator('#geometry svg').count() == 0
-    page.locator('#model').set_input_files({'name': 'cup.FCStd', 'mimeType': 'application/octet-stream', 'buffer': b'preview fixture'})
+    page.locator('#model').set_input_files({'name': 'cup.sc', 'mimeType': 'application/octet-stream', 'buffer': b'preview fixture'})
     assert page.locator('#importCard').is_visible()
     assert page.locator('#assistantCard').is_hidden()
     page.locator('#previewImport').click()
-    page.locator('#sourceName').get_by_text('Import · cup.FCStd').wait_for()
+    page.locator('#sourceName').get_by_text('Import · cup.sc').wait_for()
     assert page.locator('#geometry svg').count() == 1
     assert page.locator('#sliceRevision').is_enabled()
     page.locator('#designHistory summary').click()
@@ -424,13 +424,13 @@ with sync_playwright() as playwright:
     manual.route('**/api/**', respond)
     manual.add_init_script('window.open = () => null')
     manual.goto(f'http://127.0.0.1:{server.server_port}/index.html?design=cup&rev=two')
-    manual.get_by_role('button', name='Open in FreeCAD').click()
-    expect(manual.get_by_role('link', name='Continue to FreeCAD')).to_have_attribute(
+    manual.get_by_role('button', name='Open in SolidCraft Desktop').click()
+    expect(manual.get_by_role('link', name='Continue to desktop editor')).to_have_attribute(
         'href', 'https://desktop.example')
     projects['cup']['revisions'].append({**new_rev, 'id': 'edited', 'origin': 'desktop', 'parent_id': 'two'})
     desktop_status.update(state='saved', revision_id='edited')
     expect(manual.locator('#revision')).to_have_value('edited', timeout=10000)
-    expect(manual.locator('#sourceName')).to_contain_text('FreeCAD edit')
+    expect(manual.locator('#sourceName')).to_contain_text('Desktop edit')
     manual.locator('#revision').select_option('two')
     manual.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(manual.locator('#sourceName')).to_have_text('Revision 1')
