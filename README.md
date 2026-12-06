@@ -1,4 +1,16 @@
+<div align="center">
+
+<img src="docs/assets/enmesh-studio.svg" alt="Enmesh Studio" width="64" height="64" />
+
 # Enmesh Studio
+
+**Conversational FreeCAD + OrcaSlicer CAD workbench in the Enmesh Suite.**
+
+[Website](https://enmesh.app) · [Documentation](https://enmesh.app/docs/) · [Enmesh Hub](https://github.com/enmesh-app/enmesh)
+
+</div>
+
+---
 
 Describe a single-solid part in the browser, change its editable features, or import a FreeCAD model. Review the measured shape, choose a profile, and slice with OrcaSlicer. Each completed job includes downloadable G-code and a review report.
 

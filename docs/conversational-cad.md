@@ -8,7 +8,7 @@ The assistant writes Python against FreeCAD’s native modeling API. It can comp
 
 The first release targets single printable solids in a self-contained document. Multiple construction features can contribute to that solid. If a document contains several independent solids, explain the ambiguity before slicing. This milestone ends at downloadable G-code. External MCP access and device dispatch remain separate milestones.
 
-Build on the active-source interface and Boolean import work in [PR #2](https://github.com/cpritchett/enmesh-studio/pull/2). Its plate and cup cases become regression fixtures. Existing files, revision IDs, imports, jobs, profiles, and viewer access must survive the change.
+Build on the active-source interface and Boolean import work in [PR #2](https://github.com/enmesh-app/enmesh-studio/pull/2). Its plate and cup cases become regression fixtures. Existing files, revision IDs, imports, jobs, profiles, and viewer access must survive the change.
 
 ## A turn in the studio
 

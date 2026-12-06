@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="stu-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18202c"/>
+      <stop offset="100%" stop-color="#0e1218"/>
+    </linearGradient>
+    <linearGradient id="stu-sky" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#bae6fd"/>
+      <stop offset="50%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="stu-plane" x1="32" y1="12" x2="32" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+  <!-- Machined dark housing -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#stu-bg)" stroke="#263142" stroke-width="2"/>
+  <!-- Outer isometric CAD wireframe -->
+  <polygon points="32,12 49.3,22 49.3,42 32,52 14.7,42 14.7,22" fill="#0ea5e9" fill-opacity="0.08"/>
+  <!-- Hidden parametric back construction edges -->
+  <path d="M32 12V32M14.7 42L32 32M49.3 42L32 32" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="2.6 2.6" stroke-opacity="0.45"/>
+  <!-- Top parametric sketch plane -->
+  <polygon points="32,12 49.3,22 32,32 14.7,22" fill="url(#stu-plane)"/>
+  <!-- Inner parametric offset sketch diamond -->
+  <polygon points="32,16.8 41,22 32,27.2 23,22" stroke="#bae6fd" stroke-width="1.8" stroke-linejoin="round" fill="#38bdf8" fill-opacity="0.22"/>
+  <!-- Outer precision silhouette -->
+  <polygon points="32,12 49.3,22 49.3,42 32,52 14.7,42 14.7,22" stroke="url(#stu-sky)" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Front isometric solid edges -->
+  <path d="M14.7 22L32 32L49.3 22M32 32V52" stroke="#7dd3fc" stroke-width="2.3" stroke-linejoin="round"/>
+  <!-- CAD control-point handles -->
+  <circle cx="32" cy="12" r="2.4" fill="#e0f2fe"/>
+  <circle cx="49.3" cy="22" r="2.2" fill="#7dd3fc"/>
+  <circle cx="14.7" cy="22" r="2.2" fill="#7dd3fc"/>
+  <circle cx="32" cy="32" r="2.8" fill="#e0f2fe"/>
+  <circle cx="32" cy="52" r="2.4" fill="#38bdf8"/>
+  <circle cx="49.3" cy="42" r="2" fill="#0ea5e9"/>
+  <circle cx="14.7" cy="42" r="2" fill="#0ea5e9"/>
+</svg>
