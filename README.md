@@ -6,7 +6,7 @@
 
 **Turn a part description into an editable FreeCAD model, review it in your browser, and slice with OrcaSlicer.**
 
-[Website](https://enmesh.app) · [Suite Docs](https://enmesh.app/docs/) · [Enmesh Hub](https://github.com/enmesh-app/enmesh) · [Quick Start](#quick-start)
+[Website](https://enmesh.app) · [Documentation](https://enmesh.app/docs/studio/) · [Enmesh Hub](https://github.com/enmesh-app/enmesh) · [Quick Start](#quick-start)
 
 </div>
 
