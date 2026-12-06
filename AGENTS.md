@@ -1,8 +1,6 @@
-# AGENTS.md — Working Agreement for AI Coding Agents
+# AGENTS.md
 
-This file defines the architecture invariants, conventions, verification commands, and guardrails for AI coding agents working in **Enmesh Studio** (`enmesh-app/enmesh-studio`). Read this file, [AI_POLICY.md](AI_POLICY.md), and [docs/style-guide.md](docs/style-guide.md) before making non-trivial edits.
-
----
+This file defines rules, conventions, and verification commands for AI coding agents in Enmesh Studio (`enmesh-app/enmesh-studio`). Read this file, [AI_POLICY.md](AI_POLICY.md), and [docs/style-guide.md](docs/style-guide.md) before making edits.
 
 ## 1. Repository Map
 
@@ -22,59 +20,51 @@ enmesh-studio/
 │   ├── projects.py         # Project, revision, & design state persistence
 │   └── web.py              # HTTP API & static UI server
 ├── desktop/                # FreeCAD desktop companion addon
-├── tests/                  # Python unittest suite (155+ tests) & optional Playwright UI check
+├── tests/                  # Python unittest suite & optional Playwright UI check
 └── docs/                   # Design docs, CAD worker spec, style guide, release process
 ```
 
----
+## 2. Architecture Rules
 
-## 2. Hard Invariants (Never Violate)
-
-1. **Isolated CAD execution & single-solid safety:**
-   - Never execute untrusted FreeCAD modeling code inside the web server process; keep CAD execution isolated in `workbench/cad_worker/`.
-   - Preserve single-solid export invariants (skip intermediate Part Design features, reject ambiguous multi-solid exports).
-2. **External binary & license boundaries:**
-   - Never bundle, commit, or redistribute FreeCAD or OrcaSlicer binaries or stock preset files.
-   - Preserve the upstream MIT copyright notice in [LICENSE](LICENSE) and maintain accurate attributions in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-3. **Authentication, OIDC & filesystem boundaries:**
-   - Enforce `maker` vs `viewer` role checks on every mutating route; never let a viewer trigger slicing, modeling, desktop sync, or external uploads.
-   - Never trust forwarded proxy headers unless `--trusted-proxy` matches the peer address.
-   - Keep `dir_fd` / `O_NOFOLLOW` symlink-safe filesystem checks intact in `workbench/desktop_exchange.py` and keep secret/token files outside the repository.
-4. **Byte-verified handoffs & idempotency:**
-   - Preserve SHA-256 readback verification and `reconcile_only` retry logic in `workbench/printbuddy.py` so network timeouts never create silent duplicate uploads.
-5. **Physical printer safety & honest claims:**
-   - Simulated tests and G-code review reports do not establish physical printer behavior; never claim hardware support without observed hardware test results.
-6. **No implied third-party partnerships:**
-   - FreeCAD, OrcaSlicer, Manyfold, and Printbuddy are independent external projects integrated over CLI and open HTTP APIs. Never describe them as official partners or part of the Enmesh Suite.
-7. **Synthetic fixtures only:**
+1. Isolated CAD execution and single-solid safety:
+   - Never run untrusted FreeCAD modeling code inside the web server process. Keep CAD execution isolated inside `workbench/cad_worker/`.
+   - Preserve single-solid export checks by skipping intermediate Part Design steps and rejecting ambiguous multi-solid documents.
+2. External binaries and licenses:
+   - Never bundle, commit, or distribute FreeCAD binaries, OrcaSlicer binaries, or stock preset files.
+   - Keep the upstream MIT copyright notice in [LICENSE](LICENSE). For external material, update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+3. Authentication and filesystem safety:
+   - Enforce `maker` vs `viewer` role checks on every mutating route. Never let a viewer trigger slicing, modeling, desktop edits, or uploads.
+   - Unless `--trusted-proxy` matches the peer IP address, ignore forwarded proxy headers.
+   - Keep `dir_fd` and `O_NOFOLLOW` symlink safety in `workbench/desktop_exchange.py` and store secret files outside the repository.
+4. Byte-matched handoffs and idempotency:
+   - Keep `SHA-256` readback matching and `reconcile_only` retry behavior intact in `workbench/printbuddy.py` so timeouts never produce duplicate uploads.
+5. Physical printer honesty:
+   - Simulated tests and slice reports do not establish physical printer behavior. Never claim hardware compatibility without observed physical printer output.
+6. Independent external tools:
+   - FreeCAD, OrcaSlicer, Manyfold, and Printbuddy remain independent projects integrated over CLI and HTTP APIs. Never call them partners or part of the Enmesh Suite.
+7. Synthetic fixtures:
    - Never commit real printer credentials, API keys, private models, device serial numbers, or personal data in `tests/` or `docs/`.
 
----
+## 3. Code Style, Docs, and Brand Assets
 
-## 3. Code Style & Tooling Rules
+- Target Python 3.11+ with standard library modules so core installs need no extra packages. Keep OIDC packages in `requirements-oidc.txt`.
+- Write technical documentation and prose in plain English (`simple-english` skill: short sentences, active voice, one word for one meaning, zero violations in `ste_lint.py`).
+- Keep the Studio logo at `docs/assets/logos/enmesh-studio.svg` (`#38bdf8` sky-blue wireframe on `#0e1218`).
+- Add focused `unittest` regression coverage in `tests/` for bug fixes, parser updates, auth rules, and external clients.
 
-- **Python 3.11+:** Prefer standard library modules (`http.server`, `unittest`, `pathlib`, `json`, `hashlib`, `urllib`) so the core workbench stays lightweight with zero mandatory third-party packages; optional OIDC dependencies live strictly in `requirements-oidc.txt`.
-- **Brand logos:**
-  - Enmesh Studio mark: `docs/assets/logos/enmesh-studio.svg` (`#38bdf8` sky-blue CAD wireframe on `#0e1218` dark housing).
-- **Tests:** Add focused `unittest` regression coverage under `tests/` for every bug fix, parser change, auth rule, or integration state machine change.
+## 4. Required Steps Before You Finish
 
----
-
-## 4. Required Verification Before Completing Work
-
-Run the full test suite and inspect the actual output before finishing:
+Run the unit test suite from the repository root and read the full output:
 
 ```bash
 python3 -m unittest discover -s tests
 ```
 
-If OIDC auth changed, ensure `requirements-oidc.txt` is installed so OIDC tests execute rather than skipping. For UI changes in `workbench/static/index.html`, verify in a real browser (or via `python3 tests/ui_browser.py` when Playwright + WebKit are available) with zero console errors.
+If OIDC auth changed, install `requirements-oidc.txt` so OIDC tests run instead of skipping. For UI edits in `workbench/static/index.html`, inspect the UI in a browser with zero console errors.
 
----
+## 5. Git and Commit Rules
 
-## 5. Git & Commit Conventions
-
-- Follow **[Conventional Commits](CONTRIBUTING.md#conventional-commits)** for all commits and PR titles (`feat(cad): ...`, `fix(orca): ...`, `docs: ...`, `ci: ...`, etc.)—enforced automatically in CI.
-- Follow **[AI_POLICY.md](AI_POLICY.md)** and disclose substantial AI assistance in PR descriptions.
+- Use [Conventional Commits](CONTRIBUTING.md#conventional-commits) on all commits and pull request titles (`feat(cad): ...`, `fix(orca): ...`, `docs: ...`, `ci: ...`).
+- Follow [AI_POLICY.md](AI_POLICY.md) and disclose major AI assistance in pull request descriptions.
 - Never commit `.env`, token files, job data directories, `__pycache__/`, or external slicer binaries.
-- Do not force-push `main` or bypass CI checks.
+- Never force-push `main` or bypass CI checks.

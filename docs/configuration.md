@@ -1,23 +1,19 @@
-# Configuration & Deployment
+# Configuration and Deployment
 
-This guide covers requirements, server options, OrcaSlicer preset catalogs, reverse-proxy networking, OIDC authentication, the conversational CAD assistant, and slice review reports for **Enmesh Studio**.
-
----
+This guide covers requirements, server options, OrcaSlicer preset catalogs, reverse-proxy networking, OIDC sign-in, the CAD assistant, and slice review reports for Enmesh Studio.
 
 ## Requirements
 
-- **Python 3.11+** (`requirements-oidc.txt` is only required when enabling OIDC sign-in).
-- **Isolated CAD worker:** A Linux container runtime and local CAD supervisor for design, import, and mesh export. See [cad-worker.md](cad-worker.md).
-- **OrcaSlicer:** An installed `OrcaSlicer` binary plus a matching JSON preset catalog, exported presets, or named profiles.
-- **Browser:** Any modern desktop or mobile browser.
+- Python 3.11+ (OIDC sign-in also uses `requirements-oidc.txt`).
+- An isolated Linux container runtime and CAD supervisor for design, import, and mesh export. See [cad-worker.md](cad-worker.md).
+- An installed `OrcaSlicer` binary plus a matching JSON preset catalog, exported presets, or named profiles.
+- Any modern desktop or mobile browser.
 
-FreeCAD and OrcaSlicer are separate programs with their own licenses. Enmesh Studio does not distribute their binaries or stock presets. Review the terms that apply to your installation and distribution: [FreeCAD license](https://github.com/FreeCAD/FreeCAD/blob/main/LICENSE) · [OrcaSlicer license](https://github.com/OrcaSlicer/OrcaSlicer#license).
+FreeCAD and OrcaSlicer remain separate external programs under their own licenses. Enmesh Studio distributes neither binaries nor stock presets. Review upstream terms before installation or distribution: [FreeCAD license](https://github.com/FreeCAD/FreeCAD/blob/main/LICENSE) · [OrcaSlicer license](https://github.com/OrcaSlicer/OrcaSlicer#license).
 
----
+## Server CLI and Profile Files
 
-## Server CLI & Profile Files
-
-Run the server on the host that has FreeCAD and OrcaSlicer installed:
+Run the server on the host where FreeCAD and OrcaSlicer run:
 
 ```bash
 python3 -m workbench \
@@ -27,11 +23,11 @@ python3 -m workbench \
   --port 8765
 ```
 
-Keep `--data-dir` outside the repository and include it in backups—it stores saved printer profiles and each job's settings snapshot. The `/health` endpoint returns service health for monitoring.
+Keep `--data-dir` outside the repository and include it in backups. It holds saved printer profiles and each job snapshot. Requests to `/health` return service health.
 
-### Legacy `--profiles` File (Optional)
+### Optional Legacy Profiles File
 
-New installations can omit `--profiles` and manage slicing profiles in **Settings → Printer profiles**. Existing installations can continue passing `--profiles /path/to/profiles.json` listing absolute paths to three complete settings files alongside profiles saved in Settings:
+New setups can omit `--profiles` and create slicing profiles in browser Printer profiles. Existing setups can pass `--profiles /path/to/profiles.json` pointing to three complete slicer files alongside saved browser profiles:
 
 ```json
 [
@@ -46,19 +42,17 @@ New installations can omit `--profiles` and manage slicing profiles in **Setting
 ]
 ```
 
-A profile is a compact record referencing one set of slicer inputs while keeping installed Orca presets as the source of machine and material settings.
+A profile references one group of slicer inputs while keeping installed Orca presets as the machine and filament source.
 
 ### Single-Solid Document Rule
 
-Imported FreeCAD documents must be trusted and contain one finished solid. The exporter skips intermediate features in a Part Design body and rejects ambiguous multiple solids.
-
----
+Imported FreeCAD files must be trusted and contain one finished solid. The exporter skips intermediate Part Design steps and rejects ambiguous multi-solid documents.
 
 ## OrcaSlicer Preset Catalog
 
-Use the JSON catalog from the same release as your installed OrcaSlicer binary. Point `--catalog-root` at `resources/profiles` and set `--catalog-version` to its release tag or commit (or set `STUDIO_ORCA_CATALOG_ROOT` and `STUDIO_ORCA_CATALOG_VERSION`).
+Use the JSON catalog from the same release as your installed `OrcaSlicer` binary. Point `--catalog-root` at `resources/profiles` and set `--catalog-version` to that release tag or commit, or set `STUDIO_ORCA_CATALOG_ROOT` and `STUDIO_ORCA_CATALOG_VERSION`.
 
-For OrcaSlicer packages that bundle compiled `.opc` files, retrieve the matching JSON catalog and upstream notices separately (replace `v2.5.3` with your installed version):
+When an OrcaSlicer package ships compiled `.opc` archives, clone the matching JSON catalog and upstream notices separately (replace `v2.5.3` with your version):
 
 ```bash
 git clone --depth 1 --branch v2.5.3 --filter=blob:none --no-checkout \
@@ -71,61 +65,48 @@ export STUDIO_ORCA_CATALOG_ROOT="$PWD/orca-catalog/resources/profiles"
 export STUDIO_ORCA_CATALOG_VERSION=v2.5.3
 ```
 
-Mount the catalog read-only when running in a container. In **Settings → Printer profiles → Add profile**, browse machines, nozzles, processes, and filaments, or import custom standalone/inherited Orca JSON presets.
+Mount the catalog read-only inside containers. In Printer profiles -> Add profile, browse machines, nozzles, processes, and filaments, or import custom JSON presets.
 
----
+## Network and Reverse-Proxy Access
 
-## Network & Reverse-Proxy Access
+By default, Enmesh Studio binds strictly to loopback (`http://127.0.0.1:8765/`). For network access, put an HTTPS reverse proxy in front of the server and set:
 
-By default, Enmesh Studio binds strictly to loopback (`http://127.0.0.1:8765/`). For network access, place an HTTPS reverse proxy in front of the server and pass:
-
-- `--listen` — private bind address
-- `--public-origin` — public HTTPS browser origin
-- `--trusted-proxy` — reverse proxy IP address
+- `--listen`: private bind address
+- `--public-origin`: public HTTPS browser origin
+- `--trusted-proxy`: reverse proxy IP address
 
 Preserve `Host` and `Origin` headers through the proxy.
 
-> **Security note:** If OIDC is disabled behind a reverse proxy, the proxy **must** authenticate every user before forwarding. In non-OIDC mode, Enmesh Studio grants the `maker` role to every accepted request.
-
----
+If OIDC is disabled behind a proxy, the proxy must authenticate every user before forwarding. In non-OIDC mode, Enmesh Studio grants the `maker` role to every accepted request.
 
 ## OIDC Sign-In and Roles
 
-Install the optional OIDC dependencies before enabling OIDC:
+Install the optional OIDC packages before enabling OIDC:
 
 ```bash
 python3 -m pip install -r requirements-oidc.txt
 ```
 
-Register `https://<your-origin>/auth/callback` with your identity provider (for example, Authentik) and set:
+Register `https://<your-origin>/auth/callback` with your identity provider (for example Authentik) and set these environment variables:
 
 | Environment Variable | Value |
 | :--- | :--- |
 | `STUDIO_OIDC_ISSUER` | Provider issuer URL |
 | `STUDIO_OIDC_CLIENT_ID` | Registered OIDC client ID |
-| `STUDIO_OIDC_CLIENT_SECRET_FILE` | Absolute path to a restricted file containing the client secret |
-| `STUDIO_OIDC_VIEWER_GROUP` | Group allowed to review saved designs and jobs |
-| `STUDIO_OIDC_MAKER_GROUP` | Group allowed to create/revise designs, use the assistant, and slice |
+| `STUDIO_OIDC_CLIENT_SECRET_FILE` | Path to a restricted file holding the client secret |
+| `STUDIO_OIDC_VIEWER_GROUP` | Group allowed to read saved designs and jobs |
+| `STUDIO_OIDC_MAKER_GROUP` | Group allowed to create designs, use the assistant, and slice |
 
-- `maker` includes `viewer` access; users outside both groups cannot open the studio.
-- Sessions last 1 hour and check ID token group claims at sign-in (`/auth/login`) without storing or refreshing provider tokens.
-
----
+The `maker` role includes `viewer` access, and users outside both groups cannot enter the studio. Sessions last one hour and inspect ID token group claims at `/auth/login` without storing provider tokens.
 
 ## Conversational CAD Assistant
 
-Set `OPENAI_API_KEY` in the server environment (default model `gpt-6.2-sol`; override with `OPENAI_MODEL` for any OpenAI model supporting image inputs and structured outputs) and connect the CAD worker via `STUDIO_CAD_SOCKET` or a [hosted FreeCAD service](cad-worker.md#connect-to-a-hosted-freecad-service) in Settings. Importing existing `.FCStd` files requires the CAD worker and works without an API key.
+Set `OPENAI_API_KEY` in the server environment (default model `gpt-6.2-sol`, override via `OPENAI_MODEL` for OpenAI image plus structured-output models). Connect the CAD worker via `STUDIO_CAD_SOCKET` or configure a [hosted FreeCAD service](cad-worker.md#connect-to-a-hosted-freecad-service) in the browser UI. File imports need the CAD worker and run with no API key.
 
-### What Is Sent to the Model Provider
-
-The model provider receives recent chat messages, the design brief, selected modeling context, and monochrome candidate/parent renders when available. `.FCStd` files, slicer profiles, and G-code remain local.
-
-For deeper architecture and prompt/workspace details, see [conversational-cad.md](conversational-cad.md) and [design-workspace.md](design-workspace.md).
-
----
+The model provider receives recent chat messages, the design brief, selected modeling context, and monochrome candidate or parent renders. `.FCStd` files, slicer presets, and G-code stay local. See [conversational-cad.md](conversational-cad.md) and [design-workspace.md](design-workspace.md).
 
 ## Slice Review Reports
 
-Each completed slice report records the source revision, selected profile, generated artifact, SHA-256 hashes, tool choices, and key settings parsed from G-code.
+Each completed slice report stores the source revision, selected profile, output artifact, SHA-256 hashes, tool choices, and key settings parsed from G-code.
 
-Always verify output against your physical printer and material before printing—a successful slice proves FreeCAD and OrcaSlicer generated a file, not physical printer behavior. Transient failures remain visible in job history and can be retried with their saved snapshots.
+Always inspect output against your physical printer and material before printing. A completed slice shows that FreeCAD and OrcaSlicer built a file, not physical printer behavior. Failed jobs stay in job history for retry with their saved snapshots.
