@@ -1,21 +1,95 @@
 # Contributing to Enmesh Studio
 
-Enmesh Studio is a public fork of [the original Hermes workflow](https://github.com/PermissionWest9850/hermes-kobra-s1). Contributions to the application and its documentation are welcome. Read [the license](LICENSE), [third-party notices](THIRD_PARTY_NOTICES.md), and [AI use policy](AI_POLICY.md) before you submit a change.
+Thank you for your interest in contributing to **Enmesh Studio**, part of the [Enmesh Suite](https://enmesh.app). Enmesh Studio is a public fork of [the original Hermes workflow](https://github.com/PermissionWest9850/hermes-kobra-s1). Read [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), [AI_POLICY.md](AI_POLICY.md), and [docs/style-guide.md](docs/style-guide.md) before submitting a change.
 
-## Discuss and build
+---
 
-Open an issue for a new printer protocol, slicer integration, or material system. Describe the device or format, the public API it exposes, and how you can test it. For a small fix, a pull request can serve as the discussion.
+## Ways to Contribute
 
-Keep a change focused. Include a test for a bug or new behavior when an existing test cannot cover it. Run the relevant local tests and report the result in the pull request. If you cannot run a hardware test, state which printer actions remain untested. Fixture data establishes parser behavior. A printer action needs a separate hardware result before the application can claim support for it.
+- **Bug reports & feature requests:** Open a GitHub issue with clear reproduction steps, environment details (OS, Python/FreeCAD/OrcaSlicer versions), and synthetic sample inputs.
+- **New printer protocols, slicer integrations, or CAD features:** Open an issue first describing the device/format, the public API it exposes, and how it can be tested.
+- **Code & docs:** Focused pull requests with regression tests in `tests/` and matching updates in `docs/` and `README.md`.
 
-Provide a short description of the source, output, and review result for a slicing change. Include the slicer version and the selected preset names. Remove user names, printer addresses, device serial numbers, API keys, and private models from logs and fixtures. Use synthetic data or documented public samples in the repository.
+---
 
-## License and attribution
+## Verification Before Opening a PR
 
-The inherited source carries the original MIT copyright notice. Keep that notice when you copy or modify its files. State the origin, version or commit, and license of outside code or profile data in the pull request. Add the required notice before merging copied material. Check the license of each file, because a project's main license can differ from a file's own notice.
+Run the full test suite locally (with `requirements-oidc.txt` installed so OIDC tests run):
 
-FreeCAD and OrcaSlicer run as external programs. Do not include their binaries, source code, or stock presets in a pull request. If a change needs to distribute any of them, discuss its license terms and source delivery before adding the files. A link to a public API or a test fixture does not grant permission to copy implementation code.
+```bash
+python3 -m pip install -r requirements-oidc.txt
+python3 -m unittest discover -s tests
+```
 
-## Review
+If you cannot run a hardware test for a printer action, state clearly which printer actions remain untested—fixture data establishes parser behavior, while physical printer actions require a separate hardware observation.
 
-The maintainer reviews changes for behavior, license compliance, and public release safety. Explain the scope and the checks you ran. Keep pull requests open until the affected code and documentation agree. The maintainer can ask for a smaller change or for a repeatable test case.
+For slicing changes, include a short summary of the source model, output artifact, review report, OrcaSlicer version, and selected preset names. Strip usernames, printer addresses, device serial numbers, API keys, and private models from all logs and fixtures; use synthetic data or documented public samples only.
+
+---
+
+## Conventional Commits
+
+Enmesh Studio uses **[Conventional Commits 1.0.0](https://www.conventionalcommits.org/)** for all commit messages and pull request titles (enforced automatically in CI on PR titles).
+
+### Format
+
+```text
+<type>(<optional-scope>): <short imperative summary>
+
+[optional body explaining why]
+
+[optional footer(s), e.g., BREAKING CHANGE: ... or Closes #123]
+```
+
+### Allowed Types
+
+| Type | When to use |
+| :--- | :--- |
+| `feat` | A new user-facing feature or capability |
+| `fix` | A bug fix |
+| `docs` | Documentation, README, or comments only |
+| `style` | Visual/CSS polish or formatting with no behavior change |
+| `refactor` | Code restructuring with neither a bug fix nor a new feature |
+| `perf` | Performance improvements |
+| `test` | Adding or updating tests |
+| `build` | Dependencies, packaging, or container build changes |
+| `ci` | GitHub Actions workflows and automation |
+| `chore` | Maintenance tasks, repo metadata, tooling |
+| `revert` | Reverting a previous commit |
+
+### Common Scopes
+
+`web`, `cad`, `worker`, `orca`, `desktop`, `auth`, `integrations`, `docs`, `ci`, `test`
+
+### Examples
+
+- `feat(cad): add chamfer operation to conversational modeling schema`
+- `fix(orca): resolve inherited filament preset lookup in nested catalogs`
+- `docs: clarify reverse-proxy OIDC header requirements`
+- `ci: add Release Please workflow for automated SemVer tags`
+
+---
+
+## AI-Assisted Contributions Policy
+
+AI coding tools and agents are welcome under the rules in **[AI_POLICY.md](AI_POLICY.md)** and **[AGENTS.md](AGENTS.md)**:
+
+- **Human accountability:** You own every line of code, tests, attribution, and license compliance in your PR. Review generated diffs line by line and run the test suite yourself.
+- **Transparent disclosure:** Identify files or sections substantially generated by AI in the PR template and summarize your review and verification.
+- **No unreviewed drive-by PRs:** Bulk-generated, unverified, or noisy PRs will be closed without review.
+- **Data & credential safety:** Never supply real printer credentials, API keys, private models, or personal information to external AI services or commit them in fixtures.
+
+---
+
+## License, External Tools & Attribution
+
+- **MIT attribution:** The inherited source carries the original MIT copyright notice in [LICENSE](LICENSE). Preserve existing notices when copying or modifying files.
+- **Third-party code & presets:** State the origin, version/commit, and license of any external material in your PR and update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **No bundled FreeCAD or OrcaSlicer binaries:** FreeCAD and OrcaSlicer run as separate external programs. Do not commit their binaries, source code, or stock presets.
+
+---
+
+## Style, Release & Security
+
+- Follow [docs/style-guide.md](docs/style-guide.md), [docs/release-process.md](docs/release-process.md), and [AGENTS.md](AGENTS.md).
+- Report security vulnerabilities privately per [SECURITY.md](SECURITY.md) — never in public GitHub issues.

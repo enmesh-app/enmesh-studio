@@ -1,9 +1,13 @@
 # Default code owner for Enmesh Studio
 * @cpritchett
 
-# Security-sensitive workflows and governance files
+# Security-sensitive workflows, release configuration, and governance files
 /.github/ @cpritchett
 /.github/workflows/ @cpritchett
+/AGENTS.md @cpritchett
 /CONTRIBUTING.md @cpritchett
 /AI_POLICY.md @cpritchett
 /SECURITY.md @cpritchett
+/docs/style-guide.md @cpritchett
+/release-please-config.json @cpritchett
+/.release-please-manifest.json @cpritchett

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="cap-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18202c"/>
+      <stop offset="100%" stop-color="#0e1218"/>
+    </linearGradient>
+    <linearGradient id="cap-amber" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="cap-facet" x1="32" y1="19" x2="32" y2="45" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#d97706" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+  <!-- Machined dark housing -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#cap-bg)" stroke="#263142" stroke-width="2"/>
+  <!-- Four precision viewfinder capture brackets -->
+  <path d="M13 22V15.5C13 14.1 14.1 13 15.5 13H22" stroke="url(#cap-amber)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M42 13H48.5C49.9 13 51 14.1 51 15.5V22" stroke="url(#cap-amber)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M51 42V48.5C51 49.9 49.9 51 48.5 51H42" stroke="url(#cap-amber)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M22 51H15.5C14.1 51 13 49.9 13 48.5V42" stroke="url(#cap-amber)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Subtle reticle alignment ticks -->
+  <path d="M32 10.5V14.5M32 49.5V53.5M10.5 32H14.5M49.5 32H53.5" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.45"/>
+  <!-- Captured isometric 3D mesh crystal -->
+  <polygon points="32,19 43.3,25.5 43.3,38.5 32,45 20.7,38.5 20.7,25.5" fill="url(#cap-facet)"/>
+  <polygon points="32,19 43.3,25.5 32,32 20.7,25.5" fill="#fde68a" fill-opacity="0.18"/>
+  <polygon points="32,19 43.3,25.5 43.3,38.5 32,45 20.7,38.5 20.7,25.5" stroke="url(#cap-amber)" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M20.7 25.5L32 32L43.3 25.5M32 32V45" stroke="#fcd34d" stroke-width="2.1" stroke-linejoin="round"/>
+  <!-- Luminous capture vertex lock nodes -->
+  <circle cx="32" cy="19" r="2.3" fill="#fef3c7"/>
+  <circle cx="32" cy="32" r="2.6" fill="#fef3c7"/>
+  <circle cx="43.3" cy="25.5" r="2" fill="#fbbf24"/>
+  <circle cx="20.7" cy="25.5" r="2" fill="#fbbf24"/>
+  <circle cx="43.3" cy="38.5" r="1.9" fill="#f59e0b"/>
+  <circle cx="20.7" cy="38.5" r="1.9" fill="#f59e0b"/>
+  <circle cx="32" cy="45" r="2" fill="#f59e0b"/>
+</svg>
