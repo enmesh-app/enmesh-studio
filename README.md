@@ -1,44 +1,71 @@
 <div align="center">
 
-<img src="docs/assets/enmesh-studio.svg" alt="Enmesh Studio" width="64" height="64" />
+<img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="64" height="64" />
 
 # Enmesh Studio
 
 **Conversational FreeCAD + OrcaSlicer CAD workbench in the Enmesh Suite.**
 
-[Website](https://enmesh.app) · [Documentation](https://enmesh.app/docs/) · [Enmesh Hub](https://github.com/enmesh-app/enmesh)
+[Website](https://enmesh.app) · [Documentation](https://enmesh.app/docs/) · [Enmesh Hub](https://github.com/enmesh-app/enmesh) · [Quick Start](#configure-and-start)
 
 </div>
 
 ---
 
-Describe a single-solid part in the browser, change its editable features, or import a FreeCAD model. Review the measured shape, choose a profile, and slice with OrcaSlicer. Each completed job includes downloadable G-code and a review report.
+Describe a single-solid part in the browser, change its editable features, or import an existing FreeCAD model. Review the measured shape, choose a slicing profile, and slice with OrcaSlicer. Each completed job includes downloadable G-code, a full review report, and optional handoffs to your 3D library or printer fleet.
 
-Enmesh Studio builds on [the original Hermes workflow](https://github.com/PermissionWest9850/hermes-kobra-s1) by PermissionWest9850. The original project established the FreeCAD export and Orca command sequence. This fork adds a local web interface and stores each job's source, selected preset references, generated file, and review result. [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+---
 
-## Current workflow
+## Highlights
 
-1. Set up the [isolated CAD worker](docs/cad-worker.md). Install OrcaSlicer on the server.
-2. Set up the [local Orca catalog](#orca-preset-catalog) or prepare your own Orca presets.
-3. Start the server. Open **Settings** and choose **Printer profiles** to save a slicing profile.
-4. Choose **Describe a part** to build a model with the assistant. Choose **Import a model** to select an existing single-solid FreeCAD document.
-5. Review the selected revision or imported file. For an import, choose **Preview model** to inspect the geometry and dimensions.
-6. Choose **Prepare slice** for the model in view. Select a slicer profile, start the slice, and review the result. Open **Jobs** to revisit an earlier slice.
+- **Conversational parametric CAD:** Describe parts and feature edits in natural language; an isolated FreeCAD worker builds editable single-solid revisions with measured dimensions and visual review renders.
+- **FreeCAD desktop round-tripping:** Click **Open in FreeCAD** on any revision to tweak geometry locally; saving automatically imports a child revision back into the same project.
+- **Local OrcaSlicer catalog & profiles:** Browse an offline OrcaSlicer JSON preset catalog or import custom machine, process, and filament presets without modifying your slicer installation.
+- **Auditable slice review reports:** Every job captures its source revision, preset snapshots, generated G-code, tool choices, and SHA-256 hashes.
+- **Self-hosted access control:** Runs locally on loopback with zero setup, or behind an HTTPS reverse proxy with optional OIDC (`viewer` and `maker` group roles).
+- **Open API library & fleet handoffs:** Save editable FreeCAD documents + STL previews to **Enmesh Hub** (via Manyfold-compatible v0 API) and push SHA-256 verified G-code slices to external tools like Printbuddy.
 
-A profile is a small record for one set of slicer inputs. Keep the installed Orca presets as the source of machine and material settings. The first milestone does not need a board or material-system inventory. That inventory can be added when the app reads hardware or controls a printer.
+---
+
+## The Enmesh Suite
+
+| | Component | Role | Status |
+| :---: | :--- | :--- | :--- |
+| <img src="docs/assets/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | **[Enmesh Hub](https://github.com/enmesh-app/enmesh)** | Self-hosted 3D parts library, archive browser, Three.js viewer, Rights & Licensing, and Integration Hub | **Milestone 1 Live** |
+| <img src="docs/assets/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | **Enmesh Capture** | Browser extension for saving models, creator attributions, and Patreon/Tribes packs | In Progress |
+| <img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | **Enmesh Studio** *(this repo)* | Conversational FreeCAD + OrcaSlicer CAD workbench pushing revisions and sliced G-code to Enmesh Hub | **Active** |
+
+Enmesh Studio integrates with independent external tools—including FreeCAD, OrcaSlicer, Manyfold, and Printbuddy—over local CLI interfaces and open HTTP APIs. Enmesh is an independent project and is not affiliated with or endorsed by those projects.
+
+---
+
+## Current Workflow
+
+1. Set up the [isolated CAD worker](docs/cad-worker.md) and install OrcaSlicer on the host.
+2. Set up the [local Orca preset catalog](#orca-preset-catalog) or prepare your own Orca JSON presets.
+3. Start the server, open **Settings → Printer profiles**, and save a slicing profile.
+4. Choose **Describe a part** to build a model with the assistant, or **Import a model** to open an existing single-solid FreeCAD document.
+5. Review the selected revision or imported file (choose **Preview model** to inspect geometry and dimensions).
+6. Choose **Prepare slice**, select a profile, start the slice, and review the generated report. Open **Jobs** to revisit earlier slices.
+
+A profile is a compact record referencing one set of slicer inputs while keeping installed Orca presets as the source of machine and material settings.
+
+---
 
 ## Requirements
 
-- Python 3.11 or later. Install `requirements-oidc.txt` for OIDC sign-in.
-- A Linux container runtime and a local CAD supervisor for design, import, and mesh export. See the [worker setup](docs/cad-worker.md).
-- An installed OrcaSlicer command. Supply a matching JSON catalog, exported presets, or existing named profiles.
-- A local browser.
+- **Python 3.11+** (`requirements-oidc.txt` required only if enabling OIDC sign-in).
+- **Isolated CAD worker:** A Linux container runtime and local CAD supervisor for design, import, and mesh export (see [docs/cad-worker.md](docs/cad-worker.md)).
+- **OrcaSlicer:** An installed `OrcaSlicer` binary plus a matching JSON preset catalog, exported presets, or named profiles.
+- **Browser:** Any modern desktop or mobile browser.
 
-FreeCAD and OrcaSlicer are separate programs with their own licenses. This repository does not distribute their binaries or stock presets. Review the terms that apply to your installation and distribution. [FreeCAD license](https://github.com/FreeCAD/FreeCAD/blob/main/LICENSE) · [OrcaSlicer license and web-service note](https://github.com/OrcaSlicer/OrcaSlicer#license)
+FreeCAD and OrcaSlicer are separate programs with their own licenses. This repository does not distribute their binaries or stock presets. Review the terms that apply to your installation and distribution: [FreeCAD license](https://github.com/FreeCAD/FreeCAD/blob/main/LICENSE) · [OrcaSlicer license](https://github.com/OrcaSlicer/OrcaSlicer#license).
 
-## Configure and start
+---
 
-Existing installations can keep their `--profiles` file. Each entry names three complete settings files with absolute paths. Enmesh keeps these entries available alongside profiles saved in Settings. New installations can omit this file.
+## Configure and Start
+
+Existing installations can keep a `--profiles` JSON file listing absolute paths to three complete settings files alongside profiles saved in Settings. New installations can omit `--profiles`.
 
 Use a trusted document containing one finished solid. The exporter skips intermediate features in a Part Design body and rejects ambiguous multiple solids.
 
@@ -55,7 +82,7 @@ Use a trusted document containing one finished solid. The exporter skips interme
 ]
 ```
 
-Run the service on the computer that has FreeCAD and OrcaSlicer. Replace the command paths with the executables on that computer.
+Run the service on the host that has FreeCAD and OrcaSlicer installed:
 
 ```bash
 python3 -m workbench \
@@ -66,19 +93,17 @@ python3 -m workbench \
   --port 8765
 ```
 
-Open `http://127.0.0.1:8765/`. Keep the data directory outside the repository. The local server is intended for a trusted user on the same computer. The profile file and job records stay on that computer.
+Open **http://127.0.0.1:8765/**. Keep `--data-dir` outside the repository.
 
-For access from another device, put an HTTPS reverse proxy in front of the server.
-Set `--listen` to its private listening address, `--public-origin` to the browser origin, and `--trusted-proxy` to the proxy IP.
-Configure the proxy to preserve the browser Host and Origin headers.
-If OIDC is disabled, the proxy must authenticate every user before it forwards a request. Enmesh grants the maker role to every accepted request in that mode. The trusted proxy address alone does not authenticate a user.
-The `/health` endpoint returns a status for monitoring.
+For network access, place an HTTPS reverse proxy in front of the server and set `--listen` (private bind address), `--public-origin` (browser origin), and `--trusted-proxy` (proxy IP), preserving `Host` and `Origin` headers. If OIDC is disabled behind a proxy, the proxy **must** authenticate every user before forwarding—Enmesh Studio grants the `maker` role to every accepted request in non-OIDC mode. The `/health` endpoint returns service health for monitoring.
 
-## Orca preset catalog
+---
 
-Use the JSON catalog from the same release as the installed slicer. Point `--catalog-root` at its `resources/profiles` directory. Set `--catalog-version` to its release tag or commit. Services can set `STUDIO_ORCA_CATALOG_ROOT` and `STUDIO_ORCA_CATALOG_VERSION` instead.
+## Orca Preset Catalog
 
-Some Orca packages install compiled `.opc` files. For those packages, install the matching JSON catalog in a separate directory. For example, these commands retrieve the preset JSON and upstream notices for Orca 2.5.3. Replace the tag when using another version.
+Use the JSON catalog from the same release as your installed OrcaSlicer binary. Point `--catalog-root` at `resources/profiles` and set `--catalog-version` to its release tag or commit (or set `STUDIO_ORCA_CATALOG_ROOT` and `STUDIO_ORCA_CATALOG_VERSION`).
+
+For OrcaSlicer packages that bundle compiled `.opc` files, retrieve the matching JSON catalog and upstream notices separately (replace `v2.5.3` with your installed version):
 
 ```bash
 git clone --depth 1 --branch v2.5.3 --filter=blob:none --no-checkout \
@@ -90,115 +115,124 @@ export STUDIO_ORCA_CATALOG_ROOT="$PWD/orca-catalog/resources/profiles"
 export STUDIO_ORCA_CATALOG_VERSION=v2.5.3
 ```
 
-Start Enmesh with the catalog mounted read-only if it runs in a container. The browser reads the local catalog and works offline.
+Mount the catalog read-only when running in a container. In **Settings → Printer profiles → Add profile**, browse machines/nozzles, processes, and filaments, or import custom standalone/inherited Orca JSON presets. Include `--data-dir` in backups—it holds saved profiles and each job's settings snapshot.
 
-In **Settings → Printer profiles**, choose **Add profile**. Browse for a machine and nozzle, select a process and filament, and save the combination. Choose a default to preselect it for new slices. Makers manage profiles for the workspace. Viewers can review completed jobs.
+---
 
-To use your own settings, import Orca JSON presets for the machine, process, or filament. You can pair a custom process with a catalog machine and filament. An inherited preset needs its parent in the local catalog. With no catalog, import three complete standalone presets. Keep the Enmesh data directory in your backup. It contains saved profiles and each job's settings snapshot.
+## Edit a Revision in FreeCAD Desktop
 
-## Edit a revision in the FreeCAD desktop
+Select a revision and choose **Open in FreeCAD** to open an editable copy locally. Saving in FreeCAD automatically imports a child revision into the same project so you can continue reviewing, iterating, or slicing in the browser.
 
-Select a revision and choose **Open in FreeCAD**. The desktop opens an editable copy. Use FreeCAD’s normal **Save** command after editing. Enmesh checks the model and adds a child revision to the same project. Return to Enmesh to review the new geometry, continue the conversation, or prepare a slice.
+This optional integration pairs one maker account with one private desktop over a dedicated shared exchange directory (separate from project storage, owned by the same user):
 
-The optional integration connects one maker account to one private desktop. Protect the desktop URL with access rules for that same account. Enmesh and the companion need a shared directory separate from project storage. Both processes must use the same file owner. Only the exchange directory needs to be shared.
+| Environment Variable | Where to Set | Value |
+| :--- | :--- | :--- |
+| `ENMESH_DESKTOP_EXCHANGE` | Both processes | Absolute path to the shared exchange directory |
+| `ENMESH_DESKTOP_URL` | Enmesh Studio | HTTPS origin of the browser desktop |
+| `ENMESH_DESKTOP_SUBJECT` | Enmesh Studio (with OIDC) | Enrolled maker's verified OIDC `sub` claim |
 
-| Environment variable | Where to set it | Value |
-| --- | --- | --- |
-| `ENMESH_DESKTOP_EXCHANGE` | Both processes | Absolute path to the shared directory as seen by each process. |
-| `ENMESH_DESKTOP_URL` | Enmesh | HTTPS origin of the browser desktop. |
-| `ENMESH_DESKTOP_SUBJECT` | Enmesh with OIDC | The enrolled maker’s verified OIDC `sub` claim for the Enmesh client. |
+Loopback deployments use local identity; reverse-proxy deployments require OIDC for desktop editing. See [desktop/README.md](desktop/README.md) for companion installation steps.
 
-The local loopback server uses a local identity. A reverse-proxy deployment requires OIDC for desktop editing. Install the companion in the desktop’s FreeCAD profile and restart FreeCAD. [Desktop setup](desktop/README.md)
+---
 
-## OIDC sign-in and roles
+## OIDC Sign-In and Roles
 
-OpenID Connect (OIDC) lets a trusted identity provider sign users in. Configure these settings on the server for an HTTPS deployment. Keep the client secret in a file outside the repository. Register `https://studio.example.com/auth/callback` as the exact callback URL with the provider. Replace the example origin with the address that users open.
-Install the Python dependencies with `python3 -m pip install -r requirements-oidc.txt` before you start the OIDC server.
-
-| Setting | Value |
-| --- | --- |
-| `STUDIO_OIDC_ISSUER` | The provider's issuer URL. |
-| `STUDIO_OIDC_CLIENT_ID` | The registered OIDC client ID. |
-| `STUDIO_OIDC_CLIENT_SECRET_FILE` | Absolute path to the file containing the client secret. |
-| `STUDIO_OIDC_VIEWER_GROUP` | Provider group allowed to review saved designs and jobs. |
-| `STUDIO_OIDC_MAKER_GROUP` | Provider group allowed to create and revise designs, use the assistant, and slice. |
-
-The maker role also has viewer access. A user outside both groups cannot open the studio. Assign only your account to the maker group for a single-user installation. The server enforces these roles on requests. Interface controls reflect the current role. OIDC users share the same saved designs and jobs in this release, so group membership grants access to that shared data.
-
-Use Authentik or another OIDC provider that sends the user's groups in its verified ID token. Give the application its own client and exact callback URL. Start sign-in at `/auth/login`. Sign out ends the local Enmesh session. It does not end the identity provider's session. Local loopback use does not need an identity provider.
-Enmesh sessions last one hour from sign-in. Group membership changes take effect after a new sign-in or when the session expires. Enmesh checks the ID token at sign-in and does not store or refresh provider tokens.
-
-Run the full test suite, including OIDC checks, after installing `requirements-oidc.txt`.
+Install optional OIDC dependencies before enabling OIDC:
 
 ```bash
-python3 -m unittest discover -s tests
+python3 -m pip install -r requirements-oidc.txt
 ```
 
-## Review report
+Register `https://<your-origin>/auth/callback` with your identity provider (e.g., Authentik) and configure:
 
-The report identifies the source file, selected profile, generated artifact, and file hashes. It shows tool choices and relevant settings found in the generated G-code. Review the output against your actual printer and material before printing. A complete slice shows that FreeCAD and OrcaSlicer produced a file. The report does not establish physical printer behavior.
+| Setting | Value |
+| :--- | :--- |
+| `STUDIO_OIDC_ISSUER` | Provider issuer URL |
+| `STUDIO_OIDC_CLIENT_ID` | Registered OIDC client ID |
+| `STUDIO_OIDC_CLIENT_SECRET_FILE` | Absolute path to restricted file containing the client secret |
+| `STUDIO_OIDC_VIEWER_GROUP` | Group allowed to review saved designs and jobs |
+| `STUDIO_OIDC_MAKER_GROUP` | Group allowed to create/revise designs, use the assistant, and slice |
 
-A failed export or slice remains visible in its job record. Retry a transient failure with the saved source and preset snapshots. For a changed model or preset, submit a new job. The reviewed file is available for download or transfer to a configured Printbuddy library.
+`maker` includes `viewer` access; users outside both groups cannot open the studio. Sessions last 1 hour and check ID token group claims at sign-in (`/auth/login`) without storing or refreshing provider tokens.
 
-## Design a part with the assistant
+---
 
-Set `OPENAI_API_KEY` in the server environment before you start the application. You can supply the key from your password manager. The assistant uses `gpt-6.2-sol` by default. To select another OpenAI model that supports image inputs and structured outputs, set `OPENAI_MODEL`.
+## Conversational CAD Assistant
 
-Connect the web service to a local worker with `STUDIO_CAD_SOCKET`, or choose a [hosted FreeCAD service](docs/cad-worker.md#connect-to-a-hosted-freecad-service) in Settings. Keep the provider key in the web service. A file import requires the worker and works without a provider key.
+Set `OPENAI_API_KEY` in the server environment (default model `gpt-6.2-sol`; override with `OPENAI_MODEL` for any OpenAI model supporting image inputs and structured outputs) and connect the CAD worker via `STUDIO_CAD_SOCKET` or a [hosted FreeCAD service](docs/cad-worker.md#connect-to-a-hosted-freecad-service) in Settings. File imports require the worker and work without an API key.
 
-1. Describe the purpose of the part and its important dimensions. Answer any questions in the same conversation.
-2. Review the measured preview, editable features, and dimension results. Download the FreeCAD document to inspect it in detail.
-3. Select a revision and describe a feature to add, remove, or change. You can return to that design while the worker runs.
-4. Select the revision you want to slice. Choose **Prepare slice**, select a profile, and start the slice. Download the G-code from the job review.
+1. Describe the part's purpose and key dimensions, answering clarifying questions in the thread.
+2. Inspect the measured preview, editable features, and dimension results (or download the `.FCStd` file).
+3. Select any revision to add, modify, or remove features in a child revision.
+4. Click **Prepare slice** to generate and review G-code.
 
-The provider receives recent messages, the design brief, and selected modeling context. This can include feature names, dimensions, and earlier modeling code. The provider also receives monochrome views of the candidate and the selected parent when available. It uses those views for review and repairs. Model files, slicer profiles, and G-code stay local. [Assistant design](docs/conversational-cad.md) · [Workspace design](docs/design-workspace.md)
+The model provider receives recent chat messages, design brief, selected modeling context, and monochrome candidate/parent renders when available; `.FCStd` files, slicer profiles, and G-code stay local. See [docs/conversational-cad.md](docs/conversational-cad.md) and [docs/design-workspace.md](docs/design-workspace.md).
 
-## Development and credit
+---
 
-To run the optional mobile UI regression, install Playwright for Python and its WebKit browser, then run `python3 tests/ui_browser.py`.
+## Review Report
 
-Read the [design and milestone scope](docs/design.md). Run the focused tests with `python3 -m unittest discover -s tests`. See [contribution instructions](CONTRIBUTING.md) and the [AI use policy](AI_POLICY.md) before opening a pull request. The inherited code and its author retain the MIT notice in [LICENSE](LICENSE). [Third-party notices](THIRD_PARTY_NOTICES.md) list external tools and the material this fork derives from the upstream project.
+Each completed slice report records the source revision, selected profile, generated artifact, SHA-256 hashes, tool choices, and key settings parsed from G-code. Always verify output against your physical printer and material before printing—a successful slice proves FreeCAD and OrcaSlicer generated a file, not physical printer behavior. Transient failures remain visible in job history and can be retried with their saved snapshots.
 
-### Save a revision to Manyfold
+---
 
-Set `STUDIO_MANYFOLD_ORIGIN` to the HTTPS origin of your Manyfold instance. Set
-`STUDIO_MANYFOLD_TOKEN_FILE` to a restricted file that contains a bearer token
-with Manyfold's `upload` and `write` scopes. The token stays on the server.
+## Integrations
 
-Set the destination as Manyfold's default library. Keep Manyfold's per-upload
-library selector off for API v0. New models inherit Manyfold's default
-visibility. Set that default to Private if the library contains private work.
+### Save a Revision to Enmesh Hub / Manyfold
 
-Select a revision and choose **Save to Manyfold**. Enmesh sends the editable
-FreeCAD document and an STL preview as one model. The model link opens in
-Manyfold. If the preview is empty at first, wait for Manyfold to process the files.
+Set `STUDIO_MANYFOLD_ORIGIN` to the HTTPS origin of your Enmesh Hub (Manyfold-compatible API v0) or Manyfold instance and `STUDIO_MANYFOLD_TOKEN_FILE` to a restricted file containing a bearer token with `upload` and `write` scopes.
 
-Enmesh records the returned link on the revision. If Manyfold's response is
-lost after model creation starts, check the destination library before you
-retry. This prevents a second model when the first save already succeeded.
+Select a revision and choose **Save to Manyfold** to upload the editable FreeCAD document and STL preview together as one model. Enmesh Studio records the returned link on the revision; if a network interruption drops the response after creation starts, check the destination library before retrying to avoid duplicates.
 
-[Manyfold API sources](https://github.com/manyfold3d/manyfold/tree/v0.154.4/spec/requests/api/v0)
+### Save a Slice to Printbuddy
 
-### Save a slice to Printbuddy
+Set `STUDIO_PRINTBUDDY_ORIGIN` (API server origin), `STUDIO_PRINTBUDDY_PUBLIC_ORIGIN` (browser origin), and optionally `STUDIO_PRINTBUDDY_TOKEN_FILE` (restricted file containing an API key with library read/upload access).
 
-Set `STUDIO_PRINTBUDDY_ORIGIN` to the Printbuddy API server’s origin. Set
-`STUDIO_PRINTBUDDY_PUBLIC_ORIGIN` to the origin that users open in their
-browsers. Use the same value for both if one address serves both purposes.
-Use HTTPS for a network installation. Local testing supports HTTP on loopback.
+On a ready job, choose **Save to Printbuddy**. Enmesh Studio reads back the uploaded G-code, verifies its SHA-256 checksum against the job report, and reconciles safely by filename + byte hash on timeout retries before showing **Open in Printbuddy**. Queueing and printing remain separate actions.
 
-If Printbuddy requires authentication, set `STUDIO_PRINTBUDDY_TOKEN_FILE` to a
-restricted file containing an API key with library read and upload access.
-The server reads the key. Users sign in to Printbuddy with their own accounts
-to view saved files.
+---
 
-In a ready job, choose **Save to Printbuddy**. Enmesh reads back the saved
-G-code and compares its SHA-256 checksum with the job report. Once they
-match, choose **Open in Printbuddy** to review the file. You can return to
-the link from job history. Queueing and printing are separate actions.
+## Local Development & Testing
 
-If an upload loses its reply, check the Printbuddy library and choose
-**Save to Printbuddy** again. Enmesh looks for the same file and verifies its
-contents before it shows the link. If the upload is still unconfirmed, the
-job stays available for download.
+```bash
+# Install optional OIDC dependencies (for full test coverage)
+python3 -m pip install -r requirements-oidc.txt
 
-[Printbuddy library API](https://github.com/vmhomelab/printbuddy/blob/26f4a0a41d12b634ee67258e48f76c1b79f7d6f5/backend/app/api/routes/library.py)
+# Run the unit test suite
+python3 -m unittest discover -s tests
+
+# Optional mobile UI regression (requires Playwright for Python + WebKit)
+python3 tests/ui_browser.py
+```
+
+### Repository Structure
+
+```text
+enmesh-studio/
+├── workbench/
+│   ├── cad_worker/         # Isolated FreeCAD worker & geometry exporter
+│   ├── static/             # Browser UI (SPA)
+│   ├── adviser.py          # Conversational CAD assistant
+│   ├── auth.py             # OIDC & reverse-proxy authentication
+│   ├── desktop_exchange.py # FreeCAD desktop round-trip sync
+│   ├── manyfold.py         # Enmesh Hub / Manyfold v0 upload client
+│   ├── orca_catalog.py     # Offline OrcaSlicer preset catalog
+│   ├── pipeline.py         # FreeCAD → OrcaSlicer slice pipeline & review report
+│   ├── printbuddy.py       # Byte-verified Printbuddy G-code handoff client
+│   └── web.py              # HTTP server & API routes
+├── desktop/                # FreeCAD desktop companion workbench
+├── tests/                  # Python unittest suite & UI regression
+└── docs/                   # Architecture, CAD worker, and style guides
+```
+
+---
+
+## Contributing
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) (Conventional Commits and submission guidelines), [AI_POLICY.md](AI_POLICY.md), [docs/style-guide.md](docs/style-guide.md), and [AGENTS.md](AGENTS.md) before opening a pull request. Report security issues privately per [SECURITY.md](SECURITY.md).
+
+---
+
+## License & Attribution
+
+Enmesh Studio builds on [the original Hermes workflow](https://github.com/PermissionWest9850/hermes-kobra-s1) by PermissionWest9850, which established the FreeCAD export and OrcaSlicer command sequence. The inherited source and its author retain the MIT copyright notice in [LICENSE](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for external tool notices and derived material.
