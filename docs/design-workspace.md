@@ -18,7 +18,7 @@ On phones, stack the preview, measurements and current task in that order. For a
 
 ## Acceptance
 
-Test the complete description, revision and slice sequence with a desktop browser and a phone viewport. Make sure that the requested revision and profile reach the slicer. Check keyboard access, narrow layouts, failed revisions and switching sources. Inspect the rendered desktop and phone layouts. Distinguish browser fixture results from runs that invoke FreeCAD and OrcaSlicer.
+Test the complete description, revision and slice sequence with a desktop browser and a phone viewport. Make sure that the requested revision and profile reach the slicer. Check keyboard access, narrow layouts, failed revisions and switching sources. Inspect the rendered desktop and phone layouts. Distinguish browser fixture results from runs that invoke SolidCraft and OrcaSlicer.
 
 ## Execution
 

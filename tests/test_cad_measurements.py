@@ -1,119 +1,105 @@
-"""Hand-written saved-shape probes using a local FreeCAD Python runtime."""
+"""Geometric checks using SolidCraftWorker and pure-Python STL ray probes."""
+
+from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
-import subprocess
 import tempfile
 import unittest
+from pathlib import Path
+
+from workbench.cad_worker import CadWorkerError, SolidCraftWorker
+from workbench.cad_worker.measurements import check_dimensions
+from workbench.visual_views import _triangles
 
 
-ROOT = Path(__file__).resolve().parents[1]
-MAC_PYTHON = Path("/Applications/FreeCAD.app/Contents/Resources/bin/python")
-MAC_LIB = Path("/Applications/FreeCAD.app/Contents/Resources/lib")
+def _live_worker() -> SolidCraftWorker | None:
+    worker = SolidCraftWorker.from_env()
+    try:
+        worker.check_ready()
+        return worker
+    except CadWorkerError:
+        return None
+
+
+LIVE_WORKER = _live_worker()
 
 
 class GeometricMeasurementTests(unittest.TestCase):
-    def test_saved_cup_and_bore_witnesses(self):
-        python = Path(os.environ.get("FREECAD_TEST_PYTHON", str(MAC_PYTHON)))
-        library = Path(os.environ.get("FREECAD_TEST_LIB", str(MAC_LIB)))
-        if not python.is_file() or not library.is_dir():
-            self.skipTest("Local FreeCAD Python and library are unavailable")
+    @unittest.skipIf(LIVE_WORKER is None, "solidcraft-cli runtime is unavailable")
+    def test_saved_cup_and_bore_witnesses(self) -> None:
+        assert LIVE_WORKER is not None
+
+        def check(name: str, kind: str, axis: str, origin: list[float], anchor: float, target: float, feature: str = "") -> dict:
+            return dict(
+                name=name, kind=kind, axis=axis, feature_name=feature,
+                origin_mm=origin, anchor_mm=anchor, target_mm=target, tolerance_mm=0.1,
+            )
+
         with tempfile.TemporaryDirectory() as folder:
-            source = Path(folder) / "fixture.py"
-            model = Path(folder) / "fixture.FCStd"
-            bore_model = Path(folder) / "bore.FCStd"
-            union_model = Path(folder) / "union.FCStd"
-            source.write_text("""
-import json
-import FreeCAD as App
-import Part
-from workbench.cad_worker.measurements import check_dimensions
-v = App.Vector
-doc = App.newDocument('Fixture')
-body = doc.addObject('PartDesign::Body', 'Body')
-base = doc.addObject('PartDesign::Feature', 'HandBuiltCup')
-body.addObject(base)
-cup = Part.makeBox(20, 20, 10).cut(Part.makeBox(16, 16, 8, v(2, 2, 2)))
-base.Shape = cup
-doc.recompute()
-doc.saveAs(__MODEL_PATH__)
-App.closeDocument(doc.Name)
-opened = App.openDocument(__MODEL_PATH__)
-shape = opened.getObject('HandBuiltCup').Shape
-def check(name, kind, axis, origin, anchor, target):
-    return dict(name=name, kind=kind, axis=axis, origin_mm=origin,
-                anchor_mm=anchor, target_mm=target, tolerance_mm=0.05)
-requests = [
-    check('outer width', 'extent', 'x', [0, 0, 0], 0, 20),
-    check('floor', 'material_span', 'z', [10, 10, 1], 1, 2),
-    check('left wall', 'material_span', 'x', [1, 10, 5], 1, 2),
-    check('opening', 'void_span', 'x', [10, 10, 5], 10, 16),
-    check('wrong face', 'void_span', 'x', [10, 1, 5], 10, 16),
-]
-cup_checks = check_dimensions(shape, {}, requests)
-App.closeDocument(opened.Name)
-bore_doc = App.newDocument('BoreFixture')
-bore_body = bore_doc.addObject('PartDesign::Body', 'BoreBody')
-bore = bore_doc.addObject('PartDesign::Feature', 'HandBuiltBore')
-bore_body.addObject(bore)
-bore.Shape = Part.makeBox(20, 20, 5).cut(Part.makeCylinder(3, 5, v(10, 10, 0)))
-bore_doc.recompute()
-bore_doc.saveAs(__BORE_PATH__)
-App.closeDocument(bore_doc.Name)
-reopened_bore = App.openDocument(__BORE_PATH__)
-bore_shape = reopened_bore.getObject('HandBuiltBore').Shape
-bore_checks = check_dimensions(bore_shape, {}, [
-    check('bore diameter', 'void_span', 'x', [10, 10, 2.5], 10, 6),
-    check('unrelated face', 'void_span', 'x', [10, 2, 2.5], 10, 6),
-])
-App.closeDocument(reopened_bore.Name)
-union_doc = App.newDocument('UnionFixture')
-plate = union_doc.addObject('Part::Box', 'Plate')
-plate.Length, plate.Width, plate.Height = 20, 20, 2
-riser = union_doc.addObject('Part::Box', 'Riser')
-riser.Length, riser.Width, riser.Height = 4, 4, 6
-riser.Placement.Base = v(8, 8, 2)
-union = union_doc.addObject('Part::Fuse', 'Union')
-union.Base, union.Tool = plate, riser
-decoy = union_doc.addObject('Part::Box', 'Decoy')
-decoy.Length, decoy.Width, decoy.Height = 20, 20, 2
-decoy.Placement.Base = v(30, 0, 0)
-union_doc.recompute()
-union_doc.saveAs(__UNION_PATH__)
-App.closeDocument(union_doc.Name)
-reopened_union = App.openDocument(__UNION_PATH__)
-union_shape = reopened_union.getObject('Union').Shape
-def extent(name, kind, feature, target):
-    return dict(name=name, kind=kind, axis='z', feature_name=feature,
-                origin_mm=[0, 0, 0], anchor_mm=0, target_mm=target, tolerance_mm=0.05)
-union_checks = check_dimensions(union_shape, {}, [
-    extent('whole height', 'extent', '', 8),
-    extent('plate thickness', 'feature_extent', 'Plate', 2),
-    extent('riser height', 'feature_extent', 'Riser', 6),
-    extent('unrelated object', 'feature_extent', 'Decoy', 2),
-    extent('invalid name', 'feature_extent', 'NoSuchFeature', 2),
-], doc=reopened_union, final_tip='Union')
-App.closeDocument(reopened_union.Name)
-print(json.dumps(cup_checks + bore_checks + union_checks))
-""".replace("__MODEL_PATH__", repr(str(model)))
-               .replace("__BORE_PATH__", repr(str(bore_model)))
-               .replace("__UNION_PATH__", repr(str(union_model))), encoding="utf-8")
-            env = {**os.environ, "PYTHONPATH": os.pathsep.join((str(library), str(ROOT)))}
-            result = subprocess.run([str(python), str(source)], env=env, text=True,
-                                    capture_output=True, check=True, timeout=30)
-            checks = json.loads(result.stdout.strip().splitlines()[-1])
-            self.assertEqual([item["passed"] for item in checks],
-                             [True, True, True, True, False, True, False, True, True, True, False, False])
-            self.assertEqual(checks[1]["witness"]["from_mm"], 0)
-            self.assertEqual(checks[3]["witness"]["material_intervals_mm"], [[0, 2], [18, 20]])
-            self.assertIn("bounded void", checks[4]["reason"])
-            self.assertEqual(checks[5]["measured_mm"], 6)
-            self.assertEqual(checks[8]["scope"], "contributing_feature")
-            self.assertEqual(checks[8]["witness"]["object_name"], "Plate")
-            self.assertEqual(checks[8]["measured_mm"], 2)
-            self.assertEqual(checks[7]["scope"], "final_solid")
-            self.assertIn("does not contribute", checks[10]["reason"])
+            root = Path(folder)
+            cup_script = {
+                "commands": [
+                    {"command": "parameters.add", "params": {"name": "CupW", "expression": "20 mm"}},
+                    {"command": "parameters.add", "params": {"name": "FloorT", "expression": "2 mm"}},
+                    {"command": "sketch.create", "params": {"plane": "XY", "name": "OuterSketch"}},
+                    {"command": "sketch.rectangle.center", "params": {"center": [10, 10], "corner": [20, 20]}},
+                    {"command": "sketch.finish", "params": {}},
+                    {"command": "solid.extrude", "params": {"distance": 10, "name": "Outer"}},
+                    {"command": "sketch.create", "params": {"plane": "XY", "offset": 2, "name": "CavitySketch"}},
+                    {"command": "sketch.rectangle.center", "params": {"center": [10, 10], "corner": [18, 18]}},
+                    {"command": "sketch.finish", "params": {}},
+                    {"command": "solid.extrude", "params": {"distance": 8, "operation": "cut", "name": "Cavity"}},
+                ]
+            }
+            cup_out = root / "cup"
+            cup_report = LIVE_WORKER.build(json.dumps(cup_script), None, cup_out, [
+                check("outer width", "extent", "x", [0, 0, 0], 0, 20),
+                check("floor", "material_span", "z", [10, 10, 1], 1, 2),
+                check("left wall", "material_span", "x", [1, 10, 5], 1, 2),
+                check("opening", "void_span", "x", [10, 10, 5], 10, 16),
+                check("wrong face", "void_span", "x", [10, 1, 5], 10, 16),
+                check("cup parameter", "feature_extent", "x", [0, 0, 0], 0, 20, feature="CupW"),
+                check("unknown parameter", "feature_extent", "x", [0, 0, 0], 0, 20, feature="NoSuchFeature"),
+            ])
+            cup_checks = cup_report["checks"]
+            self.assertEqual([item["passed"] for item in cup_checks],
+                             [True, True, True, True, False, True, False])
+            self.assertEqual(cup_checks[1]["witness"]["from_mm"], 0.0)
+            self.assertEqual(cup_checks[3]["witness"]["material_intervals_mm"], [[0.0, 2.0], [18.0, 20.0]])
+            self.assertIn("bounded void", cup_checks[4]["reason"])
+            self.assertEqual(cup_checks[5]["scope"], "contributing_feature")
+            self.assertEqual(cup_checks[5]["witness"]["object_name"], "CupW")
+            self.assertEqual(cup_checks[0]["scope"], "final_solid")
+            self.assertIn("does not contribute", cup_checks[6]["reason"])
+
+            bore_script = {
+                "commands": [
+                    {"command": "sketch.create", "params": {"plane": "XY", "name": "PlateSketch"}},
+                    {"command": "sketch.rectangle.center", "params": {"center": [10, 10], "corner": [20, 20]}},
+                    {"command": "sketch.finish", "params": {}},
+                    {"command": "solid.extrude", "params": {"distance": 5, "name": "Plate"}},
+                    {"command": "solid.hole", "params": {"position": [10, 10, 5], "diameter": 6, "name": "CenterBore"}},
+                ]
+            }
+            bore_out = root / "bore"
+            bore_report = LIVE_WORKER.build(json.dumps(bore_script), None, bore_out, [
+                check("bore diameter", "void_span", "x", [10, 10, 2.5], 10, 6),
+                check("unrelated face", "void_span", "x", [10, 2, 2.5], 10, 6),
+            ])
+            bore_checks = bore_report["checks"]
+            self.assertEqual([item["passed"] for item in bore_checks], [True, False])
+            self.assertAlmostEqual(bore_checks[0]["measured_mm"], 6.0, places=1)
+
+            # Direct pure-Python check_dimensions call on exported STL triangles
+            tris = list(_triangles((bore_out / "model.stl").read_bytes()))
+            direct = check_dimensions(
+                bore_report["measurements"]["bbox_min_mm"],
+                bore_report["measurements"]["bbox_max_mm"],
+                tris,
+                [check("bore diameter y", "void_span", "y", [10, 10, 2.5], 10, 6)],
+            )
+            self.assertTrue(direct[0]["passed"])
+            self.assertAlmostEqual(direct[0]["measured_mm"], 6.0, places=1)
 
 
 if __name__ == "__main__":

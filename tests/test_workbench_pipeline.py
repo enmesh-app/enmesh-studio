@@ -1,14 +1,26 @@
 """Focused checks for offline artifact identity and G-code evidence."""
 
-import json
 import hashlib
-import os
-import subprocess
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from workbench.pipeline import EXPORT_SCRIPT, PipelineError, inspect_gcode, inspect_model, run_job
+from workbench.cad_worker import CadWorkerError, SolidCraftWorker
+from workbench.design import build_revision
+from workbench.pipeline import PipelineError, inspect_gcode, inspect_model, run_job
+
+
+def _live_available() -> bool:
+    try:
+        SolidCraftWorker.from_env().check_ready()
+        return True
+    except CadWorkerError:
+        return False
+
+
+SOLIDCRAFT_AVAILABLE = _live_available()
 
 
 class PipelineTests(unittest.TestCase):
@@ -18,20 +30,13 @@ class PipelineTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.job = self.root / "job"
         self.job.mkdir()
-        self.source = self.job / "source.FCStd"
-        self.source.write_bytes(b"FreeCAD input bytes")
+        self.source = self.job / "source.sc"
+        self.source.write_bytes(b"SolidCraft input bytes")
         self.profile = {"id": "test", "name": "Test profile"}
         for name in ("machine", "process", "filament"):
             path = self.root / f"{name}.json"
             path.write_text("{}", encoding="utf-8")
             self.profile[name] = str(path)
-        self.freecad = self.root / "freecad"
-        self.freecad.write_text(
-            "#!/usr/bin/env python3\nimport os\nfrom pathlib import Path\n"
-            "Path(os.environ['STL_OUTPUT']).write_bytes(b'solid sample\\nendsolid sample\\n')\n",
-            encoding="utf-8",
-        )
-        self.freecad.chmod(0o755)
         self.orca = self.root / "orca"
         self.orca.write_text(
             "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n"
@@ -42,7 +47,9 @@ class PipelineTests(unittest.TestCase):
         self.orca.chmod(0o755)
 
     def run_pipeline(self):
-        return run_job(self.job, self.source, self.profile, freecad=str(self.freecad), orca=str(self.orca))
+        with patch("workbench.pipeline.export_stl",
+                   side_effect=lambda src, stl, sc=None: stl.write_bytes(b"solid sample\nendsolid sample\n")):
+            return run_job(self.job, self.source, self.profile, solidcraft="solidcraft", orca=str(self.orca))
 
     def test_orca_fractional_axis_without_leading_zero(self):
         path = self.root / "fractional.gcode"
@@ -66,10 +73,10 @@ class PipelineTests(unittest.TestCase):
     def test_inspected_mesh_slices_without_reopening_generated_document(self):
         mesh = self.job / "source.stl"
         mesh.write_bytes(b"solid inspected\nendsolid inspected\n")
-        self.freecad.unlink()
         digest = hashlib.sha256(mesh.read_bytes()).hexdigest()
-        result = run_job(self.job, self.source, self.profile, freecad=str(self.freecad), orca=str(self.orca),
-                         inspected_mesh=mesh, expected_mesh_sha256=digest)
+        with patch("workbench.pipeline.export_stl", side_effect=AssertionError("should not export")):
+            result = run_job(self.job, self.source, self.profile, solidcraft="solidcraft", orca=str(self.orca),
+                             inspected_mesh=mesh, expected_mesh_sha256=digest)
         self.assertEqual(result["mesh"]["sha256"], digest)
         self.assertTrue((self.job / "output.gcode").is_file())
 
@@ -77,7 +84,7 @@ class PipelineTests(unittest.TestCase):
         mesh = self.job / "source.stl"
         mesh.write_bytes(b"different mesh")
         with self.assertRaisesRegex(PipelineError, "changed before slicing"):
-            run_job(self.job, self.source, self.profile, freecad=str(self.freecad), orca=str(self.orca),
+            run_job(self.job, self.source, self.profile, solidcraft="solidcraft", orca=str(self.orca),
                     inspected_mesh=mesh, expected_mesh_sha256="0" * 64)
         self.assertFalse((self.job / "output.gcode").exists())
 
@@ -112,122 +119,20 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual([item["celsius"] for item in review["temperatures"]], [55, 215])
         self.assertEqual(review["tools"], [{"tool": 2, "first_line": 3}])
 
-    def test_real_boolean_cup_selects_result_and_previews_cavity(self):
-        freecad_python = os.environ.get("FREECAD_TEST_PYTHON")
-        freecad_lib = os.environ.get("FREECAD_TEST_LIB")
-        if not freecad_python or not freecad_lib:
-            self.skipTest("Set FREECAD_TEST_PYTHON and FREECAD_TEST_LIB for FreeCAD integration")
-        fixture = self.root / "cup_fixture.py"
-        model = self.root / "cup.FCStd"
-        fixture.write_text(
-            "import FreeCAD as App, Part\n"
-            "d=App.newDocument('Cup')\n"
-            "outer=d.addObject('Part::Cylinder','Outer');outer.Radius=18;outer.Height=24\n"
-            "inner=d.addObject('Part::Cylinder','Inner');inner.Radius=16;inner.Height=21\n"
-            "inner.Placement.Base=App.Vector(0,0,3)\n"
-            "cup=d.addObject('Part::Cut','Cup');cup.Base=outer;cup.Tool=inner\n"
-            "d.recompute()\n"
-            f"d.saveAs({str(model)!r})\n",
-            encoding="utf-8",
+    @unittest.skipUnless(SOLIDCRAFT_AVAILABLE, "solidcraft-cli is unavailable")
+    def test_real_solidcraft_cup_and_step_roundtrip_inspect(self):
+        cup_dir = self.root / "cup_build"
+        build_revision(
+            cup_dir,
+            {"shape": "cup", "outer_diameter_mm": 36, "height_mm": 24,
+             "wall_thickness_mm": 2, "base_thickness_mm": 3},
         )
-        env = {**os.environ, "PYTHONPATH": freecad_lib}
-        subprocess.run([freecad_python, str(fixture)], env=env, check=True, capture_output=True, text=True)
-        old = os.environ.get("PYTHONPATH")
-        try:
-            os.environ["PYTHONPATH"] = freecad_lib
-            result = inspect_model(model, freecad=freecad_python)
-        finally:
-            if old is None:
-                os.environ.pop("PYTHONPATH", None)
-            else:
-                os.environ["PYTHONPATH"] = old
-        self.assertEqual(result["measurements"]["width_mm"], 36)
-        self.assertEqual(result["measurements"]["height_mm"], 24)
-        self.assertGreater(len(result["preview"]["faces"]), 0)
-        self.assertEqual(len(result["source_sha256"]), 64)
-        env.update(FCAD_INPUT=str(model), STL_OUTPUT=str(self.root / "cup.stl"))
-        subprocess.run([freecad_python, str(EXPORT_SCRIPT)], env=env, check=True, capture_output=True, text=True)
-        self.assertGreater((self.root / "cup.stl").stat().st_size, 1000)
-
-    def test_complex_preview_keeps_measurements_and_independent_solid_fails(self):
-        freecad_python = os.environ.get("FREECAD_TEST_PYTHON")
-        freecad_lib = os.environ.get("FREECAD_TEST_LIB")
-        if not freecad_python or not freecad_lib:
-            self.skipTest("Set FreeCAD test paths for integration")
-        source = """
-from types import SimpleNamespace
-from unittest.mock import patch
-import FreeCAD as App
-import Part
-from workbench import export_model
-
-doc = App.newDocument("Fixture")
-first = doc.addObject("Part::Feature", "First")
-first.Shape = Part.makeBox(3, 3, 3)
-second = doc.addObject("Part::Feature", "Second")
-second.Shape = Part.makeBox(2, 2, 2)
-doc.recompute()
-try:
-    export_model.printable_object(doc)
-except ValueError as error:
-    assert "one top-level solid" in str(error)
-else:
-    raise AssertionError("Independent solids accepted")
-with patch.object(export_model.MeshPart, "meshFromShape", return_value=SimpleNamespace(CountFacets=2501)):
-    result = export_model.preview(first.Shape)
-    assert result["preview"] is None
-    assert result["measurements"]["width_mm"] == 3
-"""
-        env = {**os.environ, "PYTHONPATH": freecad_lib}
-        result = subprocess.run([freecad_python, "-c", source], cwd=EXPORT_SCRIPT.parent.parent,
-                                env=env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_real_freecad_body_exports_only_finished_shape(self):
-        freecad_python = os.environ.get("FREECAD_TEST_PYTHON")
-        freecad_lib = os.environ.get("FREECAD_TEST_LIB")
-        if not freecad_python or not freecad_lib:
-            self.skipTest("Set FREECAD_TEST_PYTHON and FREECAD_TEST_LIB for the FreeCAD integration test")
-        env = os.environ.copy()
-        env["PYTHONPATH"] = freecad_lib
-        create = self.root / "create.py"
-        create.write_text(
-            "import FreeCAD as App, Part, Sketcher\n"
-            "from FreeCAD import Vector\n"
-            "d=App.newDocument('BodyFixture')\n"
-            "b=d.addObject('PartDesign::Body','Body')\n"
-            "s=d.addObject('Sketcher::SketchObject','Sketch')\n"
-            "b.addObject(s)\n"
-            "p=[(0,0),(20,0),(20,20),(0,20)]\n"
-            "for i in range(4):\n"
-            " a,c=p[i],p[(i+1)%4]\n"
-            " s.addGeometry(Part.LineSegment(Vector(a[0],a[1],0),Vector(c[0],c[1],0)),False)\n"
-            "pad=b.newObject('PartDesign::Pad','Pad')\n"
-            "pad.Profile=s\n"
-            "pad.Length=10\n"
-            "b.Tip=pad\n"
-            "d.recompute()\n"
-            f"d.saveAs({str(self.root / 'body.FCStd')!r})\n"
-            "extra=d.addObject('Part::Feature','OtherSolid')\n"
-            "extra.Shape=Part.makeBox(3,3,3)\n"
-            "d.recompute()\n"
-            f"d.saveAs({str(self.root / 'ambiguous.FCStd')!r})\n"
-            "App.closeDocument(d.Name)\n",
-            encoding="utf-8",
-        )
-        subprocess.run([freecad_python, str(create)], env=env, check=True, capture_output=True, text=True)
-        env["FCAD_INPUT"] = str(self.root / "body.FCStd")
-        env["STL_OUTPUT"] = str(self.root / "body.stl")
-        subprocess.run([freecad_python, str(EXPORT_SCRIPT)], env=env, check=True, capture_output=True, text=True)
-        mesh = subprocess.run(
-            [freecad_python, "-c", "import FreeCAD,Mesh; m=Mesh.Mesh(" + repr(str(self.root / "body.stl")) + "); print(m.CountFacets,m.BoundBox.XLength,m.BoundBox.YLength,m.BoundBox.ZLength)"],
-            env=env, check=True, capture_output=True, text=True,
-        )
-        self.assertEqual(mesh.stdout.strip(), "12 20.0 20.0 10.0")
-        env["FCAD_INPUT"] = str(self.root / "ambiguous.FCStd")
-        ambiguous = subprocess.run([freecad_python, str(EXPORT_SCRIPT)], env=env, capture_output=True, text=True)
-        self.assertNotEqual(ambiguous.returncode, 0)
-        self.assertIn("one top-level solid", ambiguous.stderr)
+        for source in (cup_dir / "model.sc", cup_dir / "model.step"):
+            result = inspect_model(source)
+            self.assertEqual(result["measurements"]["width_mm"], 36)
+            self.assertEqual(result["measurements"]["height_mm"], 24)
+            self.assertGreater(len(result["preview"]["faces"]), 0)
+            self.assertEqual(len(result["source_sha256"]), 64)
 
 
 if __name__ == "__main__":

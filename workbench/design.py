@@ -1,16 +1,15 @@
-"""Create editable FreeCAD designs from bounded dimensions."""
+"""Create editable SolidCraft designs from bounded dimensions."""
 
 from __future__ import annotations
 
 import json
 import math
-import os
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
-BUILD_SCRIPT = Path(__file__).with_name("build_plate.py")
+from .cad_worker import CadWorkerError, SolidCraftWorker
+
 DIMENSIONS = ("length_mm", "width_mm", "thickness_mm", "hole_diameter_mm", "hole_spacing_mm")
 CUP_DIMENSIONS = ("outer_diameter_mm", "height_mm", "wall_thickness_mm", "base_thickness_mm")
 
@@ -24,7 +23,7 @@ def validate_parameters(params: dict[str, Any]) -> dict[str, float | int | str]:
     if isinstance(params, dict) and params.get("shape") == "cup":
         if set(params) != set(CUP_DIMENSIONS) | {"shape"}:
             raise DesignError("Cup parameters need the four supported dimensions.")
-        values = {"shape": "cup"}
+        values: dict[str, float | int | str] = {"shape": "cup"}
         for key in CUP_DIMENSIONS:
             raw = params[key]
             if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
@@ -37,7 +36,7 @@ def validate_parameters(params: dict[str, Any]) -> dict[str, float | int | str]:
         return values
     if not isinstance(params, dict) or set(params) != set(DIMENSIONS) | {"hole_count"}:
         raise DesignError("Plate parameters must contain the six supported fields.")
-    values: dict[str, float | int] = {}
+    values = {}
     for key in DIMENSIONS:
         raw = params[key]
         if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
@@ -65,46 +64,124 @@ def validate_parameters(params: dict[str, Any]) -> dict[str, float | int | str]:
     return values
 
 
-def build_revision(folder: Path, params: dict[str, Any], *, freecad: str) -> dict[str, Any]:
-    """Write model.FCStd and return dimensions measured from its resulting solid.
+def plate_commands(values: dict[str, Any]) -> dict[str, Any]:
+    length = values["length_mm"]
+    width = values["width_mm"]
+    thickness = values["thickness_mm"]
+    count = values["hole_count"]
+    commands: list[dict[str, Any]] = [
+        {"command": "parameters.add", "params": {"name": "L", "expression": f"{length:g} mm"}},
+        {"command": "parameters.add", "params": {"name": "W", "expression": f"{width:g} mm"}},
+        {"command": "parameters.add", "params": {"name": "T", "expression": f"{thickness:g} mm"}},
+        {"command": "sketch.create", "params": {"plane": "XY", "name": "PlateOutline"}},
+        {"command": "sketch.draw.dimensioned", "params": {
+            "command": "sketch.rectangle.center",
+            "params": {"center": [round(length / 2, 4), round(width / 2, 4)], "corner": [round(length, 4), round(width, 4)]},
+            "dimensions": {"width": "L", "height": "W"},
+        }},
+        {"command": "sketch.finish", "params": {}},
+        {"command": "solid.extrude", "params": {"distance": "T", "name": "PlateThickness"}},
+    ]
+    if count == 2:
+        diameter = values["hole_diameter_mm"]
+        spacing = values["hole_spacing_mm"]
+        commands.extend([
+            {"command": "parameters.add", "params": {"name": "D", "expression": f"{diameter:g} mm"}},
+            {"command": "parameters.add", "params": {"name": "S", "expression": f"{spacing:g} mm"}},
+            {"command": "solid.hole", "params": {"position": ["(L - S) / 2", "W / 2", "T"], "diameter": "D", "name": "HoleLeft"}},
+            {"command": "solid.hole", "params": {"position": ["(L + S) / 2", "W / 2", "T"], "diameter": "D", "name": "HoleRight"}},
+        ])
+    return {"commands": commands}
 
-    The document contains editable sketches and Part Design features.
-    """
+
+def cup_commands(values: dict[str, Any]) -> dict[str, Any]:
+    diameter = values["outer_diameter_mm"]
+    height = values["height_mm"]
+    wall = values["wall_thickness_mm"]
+    base = values["base_thickness_mm"]
+    commands: list[dict[str, Any]] = [
+        {"command": "parameters.add", "params": {"name": "OD", "expression": f"{diameter:g} mm"}},
+        {"command": "parameters.add", "params": {"name": "H", "expression": f"{height:g} mm"}},
+        {"command": "parameters.add", "params": {"name": "wall", "expression": f"{wall:g} mm"}},
+        {"command": "parameters.add", "params": {"name": "base", "expression": f"{base:g} mm"}},
+        {"command": "sketch.create", "params": {"plane": "XY", "name": "OuterProfile"}},
+        {"command": "sketch.draw.dimensioned", "params": {
+            "command": "sketch.circle.center",
+            "params": {"center": [0, 0], "radius": round(diameter / 2, 4)},
+            "dimensions": {"diameter": "OD"},
+        }},
+        {"command": "sketch.finish", "params": {}},
+        {"command": "solid.extrude", "params": {"distance": "H", "name": "OverallHeight"}},
+        {"command": "sketch.create", "params": {"plane": "XY", "offset": "base", "name": "CavityProfile"}},
+        {"command": "sketch.draw.dimensioned", "params": {
+            "command": "sketch.circle.center",
+            "params": {"center": [0, 0], "radius": round((diameter - 2 * wall) / 2, 4)},
+            "dimensions": {"diameter": "OD - 2 * wall"},
+        }},
+        {"command": "sketch.finish", "params": {}},
+        {"command": "solid.extrude", "params": {"distance": "H - base", "operation": "cut", "name": "OpenCavity"}},
+    ]
+    return {"commands": commands}
+
+
+def build_revision(folder: Path, params: dict[str, Any], *, solidcraft: str | None = None) -> dict[str, Any]:
+    """Write model.sc (plus model.step and model.stl) and return verified dimensions."""
     values = validate_parameters(params)
-    script = Path(__file__).with_name("build_cup.py") if values.get("shape") == "cup" else BUILD_SCRIPT
+    is_cup = values.get("shape") == "cup"
+    script = cup_commands(values) if is_cup else plate_commands(values)
     folder = Path(folder).resolve()
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / "model.FCStd"
+    target = folder / "model.sc"
     if target.exists():
-        raise DesignError("This revision already has a model.FCStd document.")
-    program = Path(freecad).expanduser()
-    env = os.environ.copy()
-    env.pop("OPENAI_API_KEY", None)
-    if "FreeCAD.app" in program.parts:
-        index = program.parts.index("FreeCAD.app")
-        resources = Path(*program.parts[: index + 1]) / "Contents" / "Resources"
-        bundled_python = resources / "bin" / "python"
-        if bundled_python.is_file():
-            program = bundled_python
-            env["PYTHONPATH"] = str(resources / "lib") + os.pathsep + env.get("PYTHONPATH", "")
+        raise DesignError("This revision already has a model.sc document.")
+    worker = SolidCraftWorker.from_env(solidcraft)
     with tempfile.TemporaryDirectory(prefix="design-", dir=folder) as temporary:
-        scratch = Path(temporary)
-        request = scratch / "parameters.json"
-        staged = scratch / "model.FCStd"
-        result = scratch / "measurements.json"
-        request.write_text(json.dumps(values), encoding="utf-8")
+        out = Path(temporary)
         try:
-            process = subprocess.run(
-                [str(program), str(script), str(request), str(staged), str(result)],
-                env=env, capture_output=True, text=True, errors="replace", timeout=120, check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise DesignError(f"FreeCAD could not build the design: {error}") from error
-        if process.returncode or not staged.is_file() or not result.is_file():
-            detail = (process.stderr or process.stdout).strip()[-1000:]
-            raise DesignError(f"FreeCAD could not build the design: {detail}")
-        measured = json.loads(result.read_text(encoding="utf-8"))
-        if not staged.stat().st_size or not measured.get("valid_solid"):
-            raise DesignError("FreeCAD did not produce a valid solid.")
+            report = worker.build(json.dumps(script), None, out, [])
+        except CadWorkerError as error:
+            raise DesignError(f"SolidCraft could not build the design: {error}") from error
+        staged = out / "model.sc"
+        measurements = report.get("measurements", {})
+        if not staged.is_file() or not staged.stat().st_size or measurements.get("solid_count") != 1:
+            raise DesignError("SolidCraft did not produce a valid solid.")
         staged.replace(target)
-        return measured
+        for companion in ("model.stl", "model.step"):
+            src = out / companion
+            if src.is_file():
+                src.replace(folder / companion)
+        volume = float(measurements["volume_mm3"])
+        if is_cup:
+            inner_diameter = round(float(values["outer_diameter_mm"]) - 2 * float(values["wall_thickness_mm"]), 4)
+            inner_depth = round(float(values["height_mm"]) - float(values["base_thickness_mm"]), 4)
+            return {
+                "valid_solid": True,
+                "shape": "cup",
+                "outer_diameter_mm": values["outer_diameter_mm"],
+                "height_mm": values["height_mm"],
+                "wall_thickness_mm": values["wall_thickness_mm"],
+                "base_thickness_mm": values["base_thickness_mm"],
+                "inner_diameter_mm": inner_diameter,
+                "inner_depth_mm": inner_depth,
+                "volume_mm3": volume,
+            }
+        length = float(values["length_mm"])
+        width = float(values["width_mm"])
+        spacing = float(values["hole_spacing_mm"])
+        centers = (
+            [[round((length - spacing) / 2, 4), round(width / 2, 4)],
+             [round((length + spacing) / 2, 4), round(width / 2, 4)]]
+            if values["hole_count"] == 2
+            else []
+        )
+        return {
+            "valid_solid": True,
+            "length_mm": length,
+            "width_mm": width,
+            "thickness_mm": float(values["thickness_mm"]),
+            "hole_count": int(values["hole_count"]),
+            "hole_diameter_mm": float(values["hole_diameter_mm"]),
+            "hole_spacing_mm": spacing,
+            "centers_mm": centers,
+            "volume_mm3": volume,
+        }

@@ -1,4 +1,4 @@
-"""Keep FreeCAD desktop saves in the selected Enmesh project."""
+"""Keep SolidCraft desktop saves in the selected Enmesh project."""
 
 import hashlib
 import json
@@ -26,7 +26,7 @@ class DesktopRevisionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.store = ProjectStore(Path(self.temp.name), "freecad", worker=Worker())
+        self.store = ProjectStore(Path(self.temp.name), "solidcraft", worker=Worker())
         self.addCleanup(self.store.close)
         self.project = self.store.create()["id"]
         self.parent = self._first_revision()
@@ -36,12 +36,12 @@ class DesktopRevisionTests(unittest.TestCase):
         revision_id = uuid.uuid4().hex
         model = folder / "revisions" / revision_id
         model.mkdir()
-        (model / "model.FCStd").write_bytes(b"model 08")
-        (model / "program.py").write_text("old_program()", encoding="utf-8")
+        (model / "model.sc").write_bytes(b"model 08")
+        (model / "program.json").write_text('{"commands":[]}', encoding="utf-8")
         record = self.store.get(self.project)
         record["revisions"].append({"id": revision_id,
                                     "source_sha256": hashlib.sha256(b"model 08").hexdigest(),
-                                    "program_sha256": hashlib.sha256(b"old_program()").hexdigest(),
+                                    "program_sha256": hashlib.sha256(b'{"commands":[]}').hexdigest(),
                                     "features": [{"name": "Bore", "diameter": 8}],
                                     "report": {"measurements": {"diameter_mm": 8}},
                                     "run_id": uuid.uuid4().hex})
@@ -57,7 +57,7 @@ class DesktopRevisionTests(unittest.TestCase):
         self.assertEqual(revision["changed_features"]["Changed"], ["Bore"])
         self.assertEqual(self.store.model_bytes(self.project, revision["id"]), b"model 10")
         self.assertEqual(self.store.mesh_bytes(self.project, revision["id"]), b"solid model 10\nendsolid\n")
-        self.assertFalse((self.store._folder(self.project) / "revisions" / revision["id"] / "program.py").exists())
+        self.assertFalse((self.store._folder(self.project) / "revisions" / revision["id"] / "program.json").exists())
         self.assertEqual(self.store.model_bytes(self.project, self.parent), b"model 08")
         self.assertEqual(self.store.save_desktop_revision(self.project, self.parent, b"model 10", save_id,
                                                           expected_head=self.parent), revision)
@@ -69,7 +69,7 @@ class DesktopRevisionTests(unittest.TestCase):
         recorded = {}
         def design(*, message, history, parent_model, parent_context, output, worker, progress):
             recorded.update(parent_model=parent_model.read_bytes(), context=parent_context)
-            output.joinpath("model.FCStd").write_bytes(b"model 12")
+            output.joinpath("model.sc").write_bytes(b"model 12")
             output.joinpath("model.stl").write_bytes(b"solid model 12\nendsolid\n")
             program = "edit_based_on_parent()"
             return {"state": "ready", "message": "Revision ready", "program": program,
@@ -104,8 +104,8 @@ class DesktopRevisionTests(unittest.TestCase):
     def test_restart_cleans_an_interrupted_desktop_save(self):
         folder = self.store._folder(self.project) / "revisions" / (".desktop-" + uuid.uuid4().hex)
         folder.mkdir()
-        (folder / "model.FCStd").write_bytes(b"partial")
-        reopened = ProjectStore(Path(self.temp.name), "freecad", worker=Worker())
+        (folder / "model.sc").write_bytes(b"partial")
+        reopened = ProjectStore(Path(self.temp.name), "solidcraft", worker=Worker())
         self.addCleanup(reopened.close)
         self.assertFalse(folder.exists())
         self.assertEqual(len(reopened.get(self.project)["revisions"]), 1)
@@ -128,7 +128,7 @@ class DesktopRevisionTests(unittest.TestCase):
         orphan.mkdir()
         (orphan / ".desktop-uncommitted").touch()
         (revisions / self.parent / ".desktop-uncommitted").touch()
-        reopened = ProjectStore(Path(self.temp.name), "freecad", worker=Worker())
+        reopened = ProjectStore(Path(self.temp.name), "solidcraft", worker=Worker())
         self.addCleanup(reopened.close)
         self.assertFalse(orphan.exists())
         self.assertEqual(reopened.model_bytes(self.project, self.parent), b"model 08")

@@ -5,25 +5,26 @@ This guide covers requirements, server options, OrcaSlicer preset catalogs, reve
 ## Requirements
 
 - Python 3.11+ (OIDC sign-in also uses `requirements-oidc.txt`).
-- An isolated Linux container runtime and CAD supervisor for design, import, and mesh export. See [cad-worker.md](cad-worker.md).
+- `solidcraft-cli` (or `uvx solidcraft`) for local builds, STEP/SC inspection, and mesh export. See [cad-worker.md](cad-worker.md).
 - An installed `OrcaSlicer` binary plus a matching JSON preset catalog, exported presets, or named profiles.
 - Any modern desktop or mobile browser.
 
-FreeCAD and OrcaSlicer remain separate external programs under their own licenses. Enmesh Studio distributes neither binaries nor stock presets. Review upstream terms before installation or distribution: [FreeCAD license](https://github.com/FreeCAD/FreeCAD/blob/main/LICENSE) · [OrcaSlicer license](https://github.com/OrcaSlicer/OrcaSlicer#license).
+SolidCraft (`solidcore`) and OrcaSlicer remain separate external programs under their own licenses. Enmesh Studio distributes neither binaries nor stock presets. Review upstream terms before installation or distribution: [SolidCraft license](https://github.com/tangency-labs/solidcraft) · [OrcaSlicer license](https://github.com/OrcaSlicer/OrcaSlicer#license).
 
 ## Server CLI and Profile Files
 
-Run the server on the host where FreeCAD and OrcaSlicer run:
+Run the server on a host with `solidcraft-cli` (or hosted MCP) and `OrcaSlicer`:
 
 ```bash
 python3 -m workbench \
   --data-dir /path/to/jobs \
-  --freecad /path/to/FreeCAD \
   --orca /path/to/OrcaSlicer \
   --port 8765
 ```
 
-Keep `--data-dir` outside the repository and include it in backups. It holds saved printer profiles and each job snapshot. Requests to `/health` return service health.
+Pass `--solidcraft /path/to/solidcraft-cli` or set `STUDIO_SOLIDCRAFT_BIN` to override CLI auto-discovery.
+
+Keep `--data-dir` outside the repository and include it in backups. It stores saved printer profiles, revisions, and job snapshots. Requests to `/health` return service health.
 
 ### Optional Legacy Profiles File
 
@@ -46,7 +47,7 @@ A profile references one group of slicer inputs while keeping installed Orca pre
 
 ### Single-Solid Document Rule
 
-Imported FreeCAD files must be trusted and contain one finished solid. The exporter skips intermediate Part Design steps and rejects ambiguous multi-solid documents.
+Imported `.sc`, `.step`, and `.stp` files must contain one closed solid (`body_count == 1`). Multi-body assemblies and open shells are rejected before slicing.
 
 ## OrcaSlicer Preset Catalog
 
@@ -101,13 +102,13 @@ The `maker` role includes `viewer` access, and users outside both groups cannot 
 
 ## Conversational CAD Assistant
 
-Set `OPENAI_API_KEY` in the server environment (default model `gpt-6.2-sol`, override via `OPENAI_MODEL` for OpenAI image plus structured-output models). Connect the CAD worker via `STUDIO_CAD_SOCKET` or configure a [hosted FreeCAD service](cad-worker.md#connect-to-a-hosted-freecad-service) in the browser UI. File imports need the CAD worker and run with no API key.
+Set `OPENAI_API_KEY` in the server environment (default model `gpt-6.2-sol`, override via `OPENAI_MODEL` for OpenAI image plus structured-output models). Configure local SolidCraft or select a [hosted SolidCraft service](cad-worker.md#connect-to-a-hosted-solidcraft-service) in the browser UI. File imports need SolidCraft and run with zero LLM API keys.
 
-The model provider receives recent chat messages, the design brief, selected modeling context, and monochrome candidate or parent renders. `.FCStd` files, slicer presets, and G-code stay local. See [conversational-cad.md](conversational-cad.md) and [design-workspace.md](design-workspace.md).
+The model provider receives recent chat messages, the design brief, selected modeling context, and monochrome candidate or parent renders. `.sc` and `.step` files, slicer presets, and G-code stay local. See [conversational-cad.md](conversational-cad.md) and [design-workspace.md](design-workspace.md).
 
 ### Optional TypeSafe Visual Gate
 
-To screen rendered previews with TypeSafe Jev before calling the frontier visual reviewer, set both environment variables on the server:
+To screen rendered previews with TypeSafe Jev before calling the frontier visual reviewer, set these environment variables on the server:
 
 - `TYPESAFE_API_KEY`: server API key for `https://api.typesafe.ai/v1/systemone` (disabled by default)
 - `ENMESH_TYPESAFE_VISUAL_GATE=true`: turns on visual pre-screening ahead of frontier review
@@ -119,4 +120,4 @@ Clear passes skip the two frontier vision calls. Uncertain or failing renders es
 
 Each completed slice report stores the source revision, selected profile, output artifact, SHA-256 hashes, tool choices, and key settings parsed from G-code.
 
-Always inspect output against your physical printer and material before printing. A completed slice shows that FreeCAD and OrcaSlicer built a file, not physical printer behavior. Failed jobs stay in job history for retry with their saved snapshots.
+Always inspect output against your physical printer and material before printing. A completed slice shows that SolidCraft and OrcaSlicer built a file, not physical printer behavior. Failed jobs stay in job history for retry with their saved snapshots.

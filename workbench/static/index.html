@@ -234,8 +234,8 @@
       </div>
     </section>
     <section id="cadSettings" class="settings-view hidden" aria-labelledby="cadTab">
-      <h3>FreeCAD connection</h3>
-      <div class="field"><label for="cadBackend">Connection for new revisions</label><span class="select-wrap"><select id="cadBackend"><option value="local">Local FreeCAD worker</option><option value="hosted">Hosted FreeCAD over MCP</option></select></span></div>
+      <h3>SolidCraft connection</h3>
+      <div class="field"><label for="cadBackend">Connection for new revisions</label><span class="select-wrap"><select id="cadBackend"><option value="local">Local SolidCraft worker</option><option value="hosted">Hosted SolidCraft over MCP</option></select></span></div>
       <p id="cadHint" class="muted"></p>
       <button type="button" id="saveBackend" class="secondary">Test and save</button>
       <p id="cadStatus" role="status"></p>
@@ -274,7 +274,7 @@
             <div class="view-toolbar"><strong>Model view</strong><label class="select-wrap"><span class="sr">View angle</span><select id="viewAngle" aria-label="View angle"><option value="review" hidden>Reviewed views</option><option value="iso">Isometric</option><option value="top">Top</option><option value="front">Front</option></select></label></div>
             <div id="geometry"><div class="preview-empty muted">A preview appears after you create or import a model.</div></div>
           </div>
-          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in FreeCAD ↗</button><a id="downloadModel" class="secondary hidden">Download FreeCAD model</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to FreeCAD</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
+          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
         </div>
       </section>
       <section class="card" id="assistantCard" aria-labelledby="assistantHeading">
@@ -290,14 +290,14 @@
         </form>
       </section>
       <section class="card hidden" id="importCard" aria-labelledby="prepareHeading">
-        <h2 id="prepareHeading">Import a FreeCAD model</h2>
-        <div class="cardbody"><form id="uploadForm" class="maker-only"><div class="field"><label for="model">FreeCAD model</label><input id="model" type="file" accept=".FCStd,.fcstd" required></div><button type="submit" id="previewImport" class="secondary">Preview model</button></form><div id="notice" role="status" aria-live="polite"></div></div>
+        <h2 id="prepareHeading">Import a SolidCraft or STEP model</h2>
+        <div class="cardbody"><form id="uploadForm" class="maker-only"><div class="field"><label for="model">SolidCraft or STEP model</label><input id="model" type="file" accept=".sc,.step,.stp" required></div><button type="submit" id="previewImport" class="secondary">Preview model</button></form><div id="notice" role="status" aria-live="polite"></div></div>
       </section>
       <section class="card hidden" id="sliceSetup" aria-labelledby="sliceSetupHeading">
         <h2 id="sliceSetupHeading">Slice setup</h2>
         <div class="cardbody"><div class="field"><label for="profile">Slicer profile</label><span class="select-wrap"><select id="profile" required></select></span></div><button type="button" id="manageSliceProfiles" class="secondary maker-only">Manage profiles</button><div class="actions"><button type="button" id="sliceRevision" class="primary maker-only" disabled>Slice revision</button><button type="button" id="backToDesign" class="secondary">Back to design</button></div></div>
       </section>
-      <section class="card hidden" id="reviewCard" aria-labelledby="reviewHeading"><h2 id="reviewHeading">Job review</h2><div class="cardbody" id="reviewContent"><p class="muted">Select a saved job or slice a FreeCAD model.</p></div></section>
+      <section class="card hidden" id="reviewCard" aria-labelledby="reviewHeading"><h2 id="reviewHeading">Job review</h2><div class="cardbody" id="reviewContent"><p class="muted">Select a saved job or slice a CAD model.</p></div></section>
     </div>
     <div class="grid">
       <div class="stack"><section class="card hidden" id="evidenceCard" aria-labelledby="detailsHeading"><h2 id="detailsHeading">Slice evidence</h2><div class="cardbody" id="evidence"><p class="muted">Source, profile, and output details appear after slicing.</p></div></section></div>
@@ -331,6 +331,7 @@
   let printbuddyConfigured = false;
   const printbuddySaves = new Map();
   const downloadModel = document.getElementById('downloadModel');
+  const downloadStep = document.getElementById('downloadStep');
   const signOut = document.getElementById('signOut');
   const prepareSlice = document.getElementById('prepareSlice');
   const sliceSetup = document.getElementById('sliceSetup');
@@ -381,7 +382,7 @@
         desktopNotice.textContent = state.message || 'Desktop edit closed.';
         if (state.state !== 'error') rememberDesktop(null);
       } else {
-        desktopNotice.textContent = state.revision_id ? 'Saved from FreeCAD.' : 'Working copy ready. Save in FreeCAD to add a revision here.';
+        desktopNotice.textContent = state.revision_id ? 'Saved from SolidCraft Desktop.' : 'Working copy ready. Save in SolidCraft Desktop to add a revision here.';
       }
     } catch (error) {
       if (edit === desktopEdit && onEditedRevision(edit)) desktopNotice.textContent = error.message;
@@ -402,7 +403,7 @@
       rememberDesktop({id:state.id,project,base,last:base});
       if (tab && !tab.closed) {
         tab.location.replace(desktopUrl);
-        desktopNotice.textContent = 'Working copy ready. Save in FreeCAD to add a revision here.';
+        desktopNotice.textContent = 'Working copy ready. Save in SolidCraft Desktop to add a revision here.';
       } else {
         desktopContinue.href = desktopUrl;
         desktopContinue.classList.remove('hidden');
@@ -566,6 +567,7 @@
     document.getElementById('evidenceCard').classList.add('hidden');
     sliceRevisionButton.disabled = true;
     downloadModel.classList.add('hidden');
+    downloadStep.classList.add('hidden');
     openDesktop.classList.add('hidden');
     desktopNotice.replaceChildren();
     desktopContinue.classList.add('hidden');
@@ -645,7 +647,7 @@
     if (reviewImageUrl && viewAngle.value === 'review') {
       const image = document.createElement('img');
       image.className = 'visual-review';
-      image.alt = 'Reviewed views of the saved FreeCAD model';
+      image.alt = 'Reviewed views of the saved CAD model';
       image.src = reviewImageUrl;
       image.onerror = () => {
         reviewImageUrl = null;
@@ -702,7 +704,7 @@
       const scale = Math.min(490 / Math.max(1, spanX), 280 / Math.max(1, spanY));
       const left = (600 - spanX * scale) / 2;
       const top = (390 - spanY * scale) / 2;
-      const svg = svgElement('svg', {class: 'preview', viewBox: '0 0 600 390', role: 'img', 'aria-label': 'Measured FreeCAD model'});
+      const svg = svgElement('svg', {class: 'preview', viewBox: '0 0 600 390', role: 'img', 'aria-label': 'Measured CAD model'});
       const faces = m.preview.faces.filter(face => Array.isArray(face) && face.length === 3 && face.every(i => Number.isInteger(i) && projected[i]));
       faces.sort((a, b) => a.reduce((sum, i) => sum + projected[i][2], 0) - b.reduce((sum, i) => sum + projected[i][2], 0));
       for (const face of faces) {
@@ -850,7 +852,7 @@
     const designName = project.name && project.name !== 'Untitled design' ? project.name : (featureName || 'Untitled design').replace(/([a-z])([A-Z])/g, '$1 $2');
     sourceName.textContent = selectedRevision ? `Revision ${revisions.indexOf(selectedRevision) + 1}` : 'Describe a part to create a model.';
     if (workbenchTitle) workbenchTitle.textContent = selectedRevision ? designName : 'New design';
-    if (selectedRevision?.origin === 'desktop') sourceName.textContent += ' · FreeCAD edit';
+    if (selectedRevision?.origin === 'desktop') sourceName.textContent += ' · Desktop edit';
     bookmark(project.id, selectedRevision?.id);
     preview(selectedRevision && {...selectedRevision.measurements, preview: selectedRevision.preview || selectedRevision.measurements?.preview},
       selectedRevision?.visual_review_sha256 ? `/api/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(selectedRevision.id)}/visual-review` : null);
@@ -877,6 +879,8 @@
     desktopContinue.classList.add('hidden');
     downloadModel.classList.toggle('hidden', !selectedRevision);
     if (selectedRevision) downloadModel.href = `/api/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(selectedRevision.id)}/model`;
+    downloadStep.classList.toggle('hidden', !selectedRevision?.step_sha256);
+    if (selectedRevision?.step_sha256) downloadStep.href = `/api/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(selectedRevision.id)}/step`;
     sliceRevisionButton.disabled = !canMake || !activeSource || !document.getElementById('profile').value;
     if (prepareSlice) prepareSlice.classList.toggle('hidden', !canMake || !activeSource);
     if (prepareSlice) prepareSlice.disabled = !canMake || !activeSource || watchingRun;
@@ -1177,7 +1181,7 @@
         evidenceNode.append(list);
       }
     } else if (job.status === 'queued' || job.status === 'processing') {
-      paragraph(reviewNode, 'FreeCAD and OrcaSlicer are preparing this job. You can return to it later.', 'muted');
+      paragraph(reviewNode, 'SolidCraft and OrcaSlicer are preparing this job. You can return to it later.', 'muted');
     } else if (job.status === 'failed' || job.status === 'interrupted') {
       const retry = document.createElement('button');
       retry.className = 'secondary';
@@ -1226,7 +1230,11 @@
     event.preventDefault();
     noticeNode.textContent = '';
     const file = document.getElementById('model').files[0];
-    if (!file || !file.name.toLowerCase().endsWith('.fcstd')) { noticeNode.textContent = 'Choose a FreeCAD .FCStd file.'; return; }
+    const nameLower = file ? file.name.toLowerCase() : '';
+    if (!file || (!nameLower.endsWith('.sc') && !nameLower.endsWith('.step') && !nameLower.endsWith('.stp'))) {
+      noticeNode.textContent = 'Choose a SolidCraft (.sc) or STEP (.step, .stp) file.';
+      return;
+    }
     if (file.size > 32 * 1024 * 1024) { noticeNode.textContent = 'The model exceeds 32 MiB.'; return; }
     const button = document.getElementById('previewImport');
     button.disabled = true;
@@ -1250,6 +1258,7 @@
       if (prepareSlice) prepareSlice.classList.toggle('hidden', !canMake);
       if (prepareSlice) prepareSlice.disabled = !canMake;
       downloadModel.classList.add('hidden');
+      downloadStep.classList.add('hidden');
       openDesktop.classList.add('hidden');
       desktopNotice.replaceChildren();
       desktopContinue.classList.add('hidden');
@@ -1565,7 +1574,7 @@
       canMake = session.role === 'maker';
       desktopUrl = canMake ? session.desktop || null : null;
       if (desktopUrl) {
-        revisionDetails.append(downloadModel);
+        revisionDetails.append(downloadModel, downloadStep);
         try { desktopEdit = JSON.parse(sessionStorage.getItem(editStorageKey)); } catch (_) {}
       }
       manyfoldConfigured = session.manyfold === true;

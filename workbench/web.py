@@ -1,4 +1,4 @@
-"""Local web interface for turning a FreeCAD document into a reviewed slice."""
+"""Local web interface for turning a SolidCraft or STEP model into a reviewed slice."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .adviser import AdviserError, configure_status
 from .auth import FLOW_COOKIE, SESSION_COOKIE, SESSION_SECONDS, OIDCAuth, cookie_value, set_cookie
-from .cad_worker import CadWorkerError
+from .cad_worker import SUPPORTED_DOCUMENT_SUFFIXES, CadWorkerError
 from .desktop_exchange import DesktopExchange
 from .manyfold import Manyfold, ManyfoldError
 from .pipeline import PipelineError, export_stl, run_job
@@ -79,7 +79,7 @@ def _load_profiles(path: Path) -> dict[str, dict]:
 
 
 class JobStore:
-    def __init__(self, data_dir: Path, profiles: dict[str, dict], freecad: str, orca: str,
+    def __init__(self, data_dir: Path, profiles: dict[str, dict], solidcraft: str | None, orca: str,
                  catalog_root: Path | None = None, catalog_version: str = ""):
         self.data_dir = data_dir.expanduser().resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -90,7 +90,8 @@ class JobStore:
         except BlockingIOError as exc:
             self._lock_file.close()
             raise RuntimeError("This job directory is already in use") from exc
-        self.cad = CadSettings(self.data_dir)
+        self.solidcraft = solidcraft
+        self.cad = CadSettings(self.data_dir, solidcraft=solidcraft)
         self.profiles = profiles
         try:
             self.profile_settings = ProfileStore(self.data_dir, self.profiles, catalog_root, catalog_version)
@@ -98,7 +99,6 @@ class JobStore:
             fcntl.flock(self._lock_file, fcntl.LOCK_UN)
             self._lock_file.close()
             raise
-        self.freecad = freecad
         self.orca = orca
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="print-job")
         self.lock = threading.RLock()
@@ -174,25 +174,46 @@ class JobStore:
                 pass
         return sorted(jobs, key=lambda item: item.get("created_at", ""), reverse=True)
 
+    @staticmethod
+    def _normalized_source_name(file_name: str) -> str:
+        suffix = Path(file_name).suffix.lower()
+        if suffix == ".stp":
+            suffix = ".step"
+        if suffix not in (".sc", ".step"):
+            raise ValueError("Upload a SolidCraft (.sc) or STEP (.step, .stp) model")
+        return f"source{suffix}"
+
+    @staticmethod
+    def _source_path(directory: Path, job: dict | None = None) -> Path:
+        recorded = (job or {}).get("source_file")
+        if isinstance(recorded, str) and recorded in ("source.sc", "source.step"):
+            return directory / recorded
+        for candidate in ("source.sc", "source.step"):
+            path = directory / candidate
+            if path.is_file():
+                return path
+        return directory / "source.sc"
+
     def create(self, file_name: str, source_bytes: bytes, profile_id: str, *, source_revision: dict | None = None, mesh_bytes: bytes | None = None) -> dict:
         if (
             not isinstance(file_name, str)
             or len(file_name) > 255
-            or not file_name.lower().endswith(".fcstd")
+            or Path(file_name).suffix.lower() not in SUPPORTED_DOCUMENT_SUFFIXES
             or any(character in file_name for character in "/\\\x00\r\n")
         ):
-            raise ValueError("Upload a FreeCAD .FCStd document")
+            raise ValueError("Upload a SolidCraft (.sc) or STEP (.step, .stp) model")
         if not source_bytes or len(source_bytes) > MAX_UPLOAD_BYTES:
             raise ValueError("The model is empty or exceeds 32 MiB")
         if mesh_bytes is not None and (not mesh_bytes or len(mesh_bytes) > 64 * 1024 * 1024):
             raise ValueError("The inspected mesh is empty or too large")
+        source_filename = self._normalized_source_name(file_name)
         identifier = uuid.uuid4().hex
         with self.profile_settings.lock:
             if profile_id not in self.profiles:
                 raise ValueError("Unknown profile")
             path = self.data_dir / identifier
             path.mkdir(mode=0o700)
-            source = path / "source.FCStd"
+            source = path / source_filename
             try:
                 source.write_bytes(source_bytes)
                 if mesh_bytes is not None:
@@ -210,6 +231,7 @@ class JobStore:
         job = {
             "cad_backend": self.cad.selected(),
             "id": identifier,
+            "source_file": source_filename,
             "source_name": Path(file_name).name,
             "profile_id": profile_id,
             "profile_name": profile_name,
@@ -233,7 +255,8 @@ class JobStore:
             if job["status"] not in ("failed", "interrupted"):
                 raise ValueError("Only failed or interrupted jobs can be retried")
             path = self.job_path(identifier)
-            if not (path / "source.FCStd").is_file() or not (path / "profile.json").is_file():
+            source = self._source_path(path, job)
+            if not source.is_file() or not (path / "profile.json").is_file():
                 raise ValueError("The source model or profile snapshot is missing")
             (path / "output.gcode").unlink(missing_ok=True)
             (path / "review.json").unlink(missing_ok=True)
@@ -253,7 +276,7 @@ class JobStore:
                 job["status"] = "processing"
                 job["updated_at"] = _timestamp()
                 _write_json(path / "job.json", job)
-            source = path / "source.FCStd"
+            source = self._source_path(path, job)
             source_digest = hashlib.sha256(source.read_bytes()).hexdigest()
             if job.get("source_sha256", source_digest) != source_digest:
                 raise ValueError("The source no longer matches the submitted document.")
@@ -265,9 +288,9 @@ class JobStore:
                     _write_json(path / "job.json", job)
             review = run_job(
                 path,
-                path / "source.FCStd",
+                source,
                 json.loads((path / "profile.json").read_text(encoding="utf-8")),
-                freecad=self.freecad,
+                solidcraft=self.solidcraft,
                 orca=self.orca,
                 inspected_mesh=mesh, expected_mesh_sha256=job["mesh_sha256"],
             )
@@ -337,7 +360,7 @@ class LocalServer(ThreadingHTTPServer):
         super().__init__(address, LocalHandler)
         self.store = store
         self.preview_slot = threading.Lock()
-        self.projects = ProjectStore(store.data_dir, store.freecad)
+        self.projects = ProjectStore(store.data_dir, store.solidcraft)
         self.desktop = DesktopExchange(self.projects, Path(desktop_dir)) if desktop_dir else None
 
     def server_close(self) -> None:
@@ -563,7 +586,28 @@ class LocalHandler(BaseHTTPRequestHandler):
                 return
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Disposition", f'attachment; filename="{parts[5]}.FCStd"')
+            self.send_header("Content-Disposition", f'attachment; filename="{parts[5]}.sc"')
+            self.send_header("Content-Length", str(len(content)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(content)
+        elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/revisions/[0-9a-f]{32}/step", path):
+            parts = path.split("/")
+            try:
+                content = self.server.projects.step_bytes(parts[3], parts[5])
+            except FileNotFoundError:
+                self._error(404, "Revision not found")
+                return
+            except ValueError as exc:
+                self._error(409, str(exc))
+                return
+            if content is None:
+                self._error(404, "STEP export not found")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/step")
+            self.send_header("Content-Disposition", f'attachment; filename="{parts[5]}.step"')
             self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -624,18 +668,25 @@ class LocalHandler(BaseHTTPRequestHandler):
                     return previous
                 raise ValueError("Manyfold may already have this revision. Check the library before retrying.")
             content = self.server.projects.model_bytes(project_id, revision_id)
+            step_content = self.server.projects.step_bytes(project_id, revision_id)
             with tempfile.TemporaryDirectory(prefix="manyfold-") as temporary:
                 folder = Path(temporary)
-                document = folder / "model.FCStd"
+                document = folder / "model.sc"
                 mesh = folder / "model.stl"
                 document.write_bytes(content)
+                files = [document]
+                if step_content is not None:
+                    step_file = folder / "model.step"
+                    step_file.write_bytes(step_content)
+                    files.append(step_file)
                 inspected_mesh = self.server.projects.mesh_bytes(project_id, revision_id)
                 if inspected_mesh is None:
-                    export_stl(document, mesh, self.server.store.freecad)
+                    export_stl(document, mesh, self.server.store.solidcraft)
                 else:
                     mesh.write_bytes(inspected_mesh)
+                files.append(mesh)
                 name = f"Enmesh model {revision['id'][:12]}"
-                url = self.server.manyfold.save(name, [document, mesh],
+                url = self.server.manyfold.save(name, files,
                                                 lambda: _write_json(receipt, {"pending": True}))
             result = {"url": url}
             _write_json(receipt, result)
@@ -668,7 +719,7 @@ class LocalHandler(BaseHTTPRequestHandler):
                     _write_json(receipt, {**result, "origin": self.server.printbuddy.origin,
                                           "sha256": digest})
                     return result
-            source_stem = Path(job.get("source_name", "model.FCStd")).stem
+            source_stem = Path(job.get("source_name", "model.sc")).stem
             safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "-", source_stem).strip("-_")[:48] or "model"
             filename = f"enmesh-{safe_stem}-{identifier}.gcode"
             result = self.server.printbuddy.save(
@@ -710,7 +761,7 @@ class LocalHandler(BaseHTTPRequestHandler):
             except (ProjectBusyError, ProjectRequestConflictError) as exc:
                 self._error(409, str(exc))
             except (OSError, ProjectUnavailableError):
-                self._error(503, "FreeCAD desktop is unavailable")
+                self._error(503, "Desktop editing is unavailable")
             except ValueError as exc:
                 self._error(400, str(exc))
             return
@@ -785,7 +836,7 @@ class LocalHandler(BaseHTTPRequestHandler):
             except ManyfoldError as exc:
                 self._error(502, str(exc))
             except PipelineError:
-                self._error(422, "FreeCAD could not export this revision for Manyfold.")
+                self._error(422, "SolidCraft could not export this revision for Manyfold.")
         elif re.fullmatch(r"/api/jobs/[0-9a-f]{32}/printbuddy", path):
             if self.server.printbuddy is None:
                 self._error(404, "Printbuddy is not configured")
@@ -828,7 +879,7 @@ class LocalHandler(BaseHTTPRequestHandler):
                     raise ValueError("Provide a profile_id")
                 content = self.server.projects.model_bytes(parts[3], parts[5])
                 mesh = self.server.projects.mesh_bytes(parts[3], parts[5])
-                job = self.server.store.create("model.FCStd", content, request["profile_id"],
+                job = self.server.store.create("model.sc", content, request["profile_id"],
                                                source_revision={"project_id": parts[3], "revision_id": parts[5]},
                                                mesh_bytes=mesh)
                 self._json(202, job)
@@ -838,7 +889,7 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._error(400, str(exc))
         elif path == "/api/models/preview":
             if self.headers.get("Content-Type", "").split(";", 1)[0] != "application/octet-stream":
-                self._error(415, "Use a FreeCAD file upload")
+                self._error(415, "Use a binary CAD model upload")
                 return
             try:
                 size = int(self.headers.get("Content-Length", ""))
@@ -848,31 +899,39 @@ class LocalHandler(BaseHTTPRequestHandler):
             if size <= 0 or size > MAX_UPLOAD_BYTES:
                 self._error(413, "Upload is empty or exceeds 32 MiB")
                 return
-            if not name.lower().endswith(".fcstd") or "/" in name or "\\" in name:
-                self._error(400, "Choose a FreeCAD .FCStd file")
+            suffix = Path(name).suffix.lower()
+            if suffix not in SUPPORTED_DOCUMENT_SUFFIXES or "/" in name or "\\" in name:
+                self._error(400, "Choose a SolidCraft (.sc) or STEP (.step, .stp) file")
                 return
             if not self.server.preview_slot.acquire(blocking=False):
-                self._error(503, "FreeCAD is preparing another preview. Try again shortly.")
+                self._error(503, "SolidCraft is preparing another preview. Try again shortly.")
                 return
+            report = None
+            content = b""
+            error_response = None
             try:
                 with tempfile.TemporaryDirectory(prefix="enmesh-preview-") as temporary:
-                    model = Path(temporary) / "model.FCStd"
+                    normalized = ".step" if suffix == ".stp" else suffix
+                    model = Path(temporary) / f"model{normalized}"
                     content = self.rfile.read(size)
                     if len(content) != size:
-                        self._error(400, "The model upload was incomplete.")
-                        return
-                    model.write_bytes(content)
-                    report = self.server.store.cad.worker().inspect(model)
-                    self._json(200, {**report, "source_sha256": hashlib.sha256(content).hexdigest()})
+                        error_response = (400, "The model upload was incomplete.")
+                    else:
+                        model.write_bytes(content)
+                        report = self.server.store.cad.worker().inspect(model)
             except CadWorkerError as exc:
-                self._error(422, str(exc))
+                error_response = (422, str(exc))
             except (OSError, ValueError):
-                self._error(422, "FreeCAD could not read or measure this document.")
+                error_response = (422, "SolidCraft could not read or measure this document.")
             finally:
                 self.server.preview_slot.release()
+            if error_response is not None:
+                self._error(*error_response)
+                return
+            self._json(200, {**report, "source_sha256": hashlib.sha256(content).hexdigest()})
         elif path == "/api/jobs":
             if self.headers.get("Content-Type") != "application/octet-stream":
-                self._error(415, "Use a FreeCAD file upload")
+                self._error(415, "Use a binary CAD model upload")
                 return
             try:
                 size = int(self.headers.get("Content-Length", ""))
@@ -903,13 +962,13 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._error(409, str(exc))
 
 
-def serve(profiles_path: Path | None, data_dir: Path, freecad: str, orca: str, port: int = 8765, *,
+def serve(profiles_path: Path | None, data_dir: Path, solidcraft: str | None, orca: str, port: int = 8765, *,
           listen="127.0.0.1", public_origin=None, trusted_proxy=None,
           catalog_root: Path | None = None, catalog_version: str = "") -> None:
     if port < 0 or port > 65535:
         raise ValueError("Port must be between 0 and 65535")
     profiles = _load_profiles(profiles_path) if profiles_path is not None else {}
-    store = JobStore(data_dir, profiles, freecad, orca, catalog_root, catalog_version)
+    store = JobStore(data_dir, profiles, solidcraft, orca, catalog_root, catalog_version)
     server = LocalServer((listen, port), store, public_origin=public_origin, trusted_proxy=trusted_proxy)
     print(f"{APP_NAME} listening on http://{listen}:{server.server_port}/", flush=True)
     try:
