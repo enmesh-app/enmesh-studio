@@ -12,14 +12,14 @@ Build on the active-source interface and Boolean import work in [PR #2](https://
 
 ## A turn in the studio
 
-1. A maker describes the part, its use, and any dimensions that matter. Use millimeters internally. Ask a focused question when a missing dimension affects fit or intent. State reasonable cosmetic assumptions.
+1. A maker describes the part, its use, and any dimensions that matter. Use millimeters internally. If a missing dimension affects fit or intent, ask a focused question. State reasonable cosmetic assumptions.
 2. For a revision, start from the document the maker selected. Inspect its feature tree, named parameters, measurements, and final solid. An edit to an older revision creates a child of that revision.
 3. The assistant supplies a Python edit to an isolated worker. On a new design it starts with an empty document. On an edit it changes a working copy of the parent. Prefer native, named, dimensioned features that a person can edit in FreeCAD.
 4. A separate inspection pass reopens the candidate, recomputes it, and produces geometry and measurements. The assistant can inspect these observations and correct a build or dimensional error within the turn budget.
-5. Show the actual shape, the changed features, and the dimensions relevant to the request. Label any assumption or dimension that the worker could not verify. Only a successful inspection creates a revision.
+5. Show the actual shape, the changed features, and the dimensions relevant to the request. Label any assumption or unmeasured dimension. Only a successful inspection creates a revision.
 6. The maker selects a revision and profile and chooses **Slice model**. Job review identifies the exact source and profile. Changing the active source clears that result. Job history remains available separately.
 
-If a maker requests a new feature, retain the useful parent sketches, constraints, and dimensions. A single mesh or a featureless copy of the finished solid fails the editability test. An intentional feature replacement is valid when the requested change requires it. The change summary must identify it.
+If a maker requests a new feature, retain the useful parent sketches, constraints, and dimensions. A single mesh or a featureless copy of the finished solid fails the editability test. If the requested change requires an intentional feature replacement, it is valid and must be identified in the change summary.
 
 ## Interfaces and ownership of evidence
 
@@ -27,17 +27,17 @@ If a maker requests a new feature, retain the useful parent sketches, constraint
 | --- | --- | --- |
 | Conversation controller | User text, selected parent ID and digest, bounded feature summary, previous observations | Ask a question, request inspection, or submit an edit program. Keep the existing server-side API key and provider configuration here. |
 | CAD executor | Run ID, attempt ID, pinned runtime, generated Python, and optional read-only parent document | Run the program on a private working copy. Return a staged candidate or bounded diagnostics. |
-| Independent inspector | Candidate FCStd and the requested geometric checks | Reopen in a fresh process and sandbox, recompute, and inspect the final solid. Return a normalized feature tree, measured bounds and volume, preview geometry, a slicable mesh, and their digests. |
-| Project store | Validated files, observations, and the original turn and parent IDs | Publish one immutable revision. Record the parent and source digests, private edit program and digest, runtime identity, changed features, measurements, and preview/mesh digests. |
+| Independent inspector | Candidate FCStd and requested geometric test rules | Reopen in a fresh process and sandbox, recompute, and inspect the final solid. Return a normalized feature tree, measured bounds and volume, preview geometry, a slicable mesh, and their digests. |
+| Project store | Tested files, observations, and the original turn and parent IDs | Publish one immutable revision. Record the parent and source digests, private edit program and digest, runtime identity, changed features, measurements, and preview/mesh digests. |
 | Browser and slice worker | Published revision ID, selected profile, verified artifacts | Show the measured model. Bind the slice to its FCStd digest, the mesh derived from that document, and the profile snapshot. |
 
-The provider receives only the conversation and the modeling context needed for that turn. For edits, this can include earlier generated code and selected feature parameters. The visual reviewer receives rendered images of the candidate and, when available, the selected parent. The planner can also receive the selected parent image and rejected candidate views during repair. Disclose this before enabling the assistant. Keep FCStd binaries, credentials, machine profiles, unrelated projects, and raw runtime logs local. Use the existing access rules for project data.
+The provider receives only the conversation and the modeling context needed for that turn. For edits, this can include earlier generated code and selected feature parameters. The visual reviewer receives rendered images of the candidate and any selected parent. The planner can also receive the selected parent image and rejected candidate views during repair. Disclose this before enabling the assistant. Keep FCStd binaries, credentials, machine profiles, unrelated projects, and raw runtime logs local. Use the existing access rules for project data.
 
 ### Geometry and repair
 
 Give native objects stable names and retain references between features. An inspection result identifies the relevant objects and what FreeCAD measured. Generic observations include feature type and dependencies, component count, bounds, volume, analytic surface dimensions, distances, and cross sections. Extend inspection by measurement type. A new product name must never require a new tool.
 
-A maker’s dimensions are requirements. Record units, the measured value, the applicable tolerance, and the feature or faces used. Use the stated tolerance when present. Publish the numerical comparison tolerance used for CAD checks. Physical manufacturing tolerance is a separate quantity. Derive measurements from the saved geometry independently of the script. A bounding box alone cannot establish the diameter of a bore or the thickness of a floor.
+A maker’s dimensions are requirements. Record units, the measured value, the applicable tolerance, and the feature or faces used. When present, use the stated tolerance. Publish the numerical comparison tolerance used for CAD checks. Physical manufacturing tolerance is a separate quantity. Derive measurements from the saved geometry independently of the script. A bounding box alone cannot establish the diameter of a bore or the thickness of a floor.
 
 For each attempt, start from the same parent. Return the failed operation, a short error category, and useful observations to the assistant. Start with one build and up to two repair attempts. Apply per-run deadlines and token limits across the whole turn. When attempts run out, explain the failure and preserve the last usable revision. A clarification uses no CAD attempt. A deliberate new request can continue after the maker answers.
 
@@ -53,7 +53,7 @@ Introduce an asynchronous API beside the existing synchronous message endpoint. 
 
 Persist the run states `queued`, `working`, `needs_input`, `ready`, `failed`, and `interrupted`. While working, expose the phase and attempt number. A question ends the current turn. The answer starts a linked request. Permit one active edit per project initially. A duplicate request ID with identical inputs returns its existing run. Return a conflict for a reused ID with different inputs or a different edit while the project is busy.
 
-Use the project lock for state transitions. Release it during provider and CAD work so reads can continue. Stage files outside the visible revision list. Commit the result and its run reference under the same project lock. On restart, reconcile by run ID: finish publication of an already validated result once, or mark the interrupted run and discard its private scratch. A replay must never create a second revision or silently repeat a paid provider call.
+Use the project lock for state transitions. Release it during provider and CAD work so reads can continue. Stage files outside the visible revision list. Commit the result and its run reference under the same project lock. On restart, reconcile by run ID: finish publication of an already tested result once, or mark the interrupted run and discard its private scratch. A replay must never create a second revision or silently repeat a paid provider call.
 
 Legacy parameter records remain readable. Editing a legacy revision uses its saved FCStd as the parent. Derive a missing feature summary on demand. Keep the existing import-to-slice path. Editing arbitrary imported documents in conversation can follow as a separate change. On mobile, ignore responses for a source the user has left and allow a return to the active run after reconnecting.
 
@@ -69,7 +69,7 @@ Treat generated Python, its output document, and its logs as untrusted. Start wi
 - Generate a bounded browser preview and a separate slicing mesh from the inspected solid. Keep generated documents inside the isolation boundary for every later reopen or export. Give OrcaSlicer the inspected mesh and profile snapshot. Exclude the provider key from both processes.
 - On disabling the feature, stop admission, finish or interrupt outstanding runs, and retain published documents and receipts. A rollback rehearsal must open pre-upgrade records and export qualified revisions without running a stored edit script.
 
-Pass only fixed filenames for the edit, parent, and collected document. Treat feature labels, program output, and diagnostics as data when returning observations to the provider. The inspector owns geometric evidence. The application owns digests, file collection, and publication. Neither trusts measurements or a success message written by the generated program. A security review of the launcher, document handling, and deployment permissions gates the first build that executes provider-generated code.
+Pass only fixed filenames for the edit, parent, and collected document. When returning observations to the provider, treat feature labels, program output, and diagnostics as data. The inspector owns geometric evidence. The application owns digests, file collection, and publication. Neither trusts measurements or a success message written by the generated program. A security review of the launcher, document handling, and deployment permissions gates the first build that executes provider-generated code.
 
 ## Jev implementation lanes
 
@@ -84,9 +84,9 @@ Each row below was classified with `jev lane classify --task` for its stated sco
 | C, after A | Assistant owner: `workbench/adviser.py`, assistant loop and provider tests | Use a fake worker and recorded synthetic provider replies. Exercise clarification, feature creation, a failed edit followed by repair, exhaustion, and an edit to a selected older parent. A new shape requires no change in schema or router. |
 | D, after A | Integration owner: `workbench/projects.py`, `web.py`, `pipeline.py`, persistence and API tests | Implement run admission, role checks, receipts, restart recovery, compatibility and exact-source slicing. Start with fake B and C. Repeat with both real implementations before handing off. |
 | E, after A | Interface owner: `workbench/static/index.html`, browser tests | Develop against A’s fixtures. Test phone navigation, reconnect, honest build status, actual geometry, failed edit, explicit history, revision selection and a single slice action. Repeat against D. |
-| F, after B–E | Qualification owner: end-to-end fixtures, installation and recovery docs, release evidence | Run the full suite and browser flows on the candidate. Freeze the candidate digest and conduct the owner acceptance below. Publish the evidence or record the failed criterion. |
+| F, after B to E | Qualification owner: end-to-end fixtures, installation and recovery docs, release evidence | Run the full suite and browser flows on the candidate. Freeze the candidate digest and conduct the owner acceptance below. Publish the evidence or record the failed criterion. |
 
-B, C, D, and E may proceed against the same contract as capacity allows. Keep worker and controller changes on separate file ownership. After each cycle, run the scoped tests, compilation and diff check. Pass the commands and owned paths to `jev lane step`. Retry or escalate one lane on evidence. The integration owner resolves cross-lane contracts and runs the real workflow before marking delivery complete.
+B, C, D, and E can proceed against the same contract as capacity allows. Keep worker and controller changes on separate file ownership. After each cycle, run the scoped tests, compilation and diff check. Pass the commands and owned paths to `jev lane step`. Retry or escalate one lane on evidence. The integration owner resolves cross-lane contracts and runs the real workflow before marking delivery complete.
 
 From the checkout root, run the scoped test with `python3 -m unittest discover -s tests -p '<test file>'`. Run `git diff --check` on the owned changes. Use `jev lane step --task "<work order>" --lane high --attempt 1 --run "<test command>" --scope "<owned path>"` for the classified high lane. Record the test outcome separately from the routing decision. For integration, run the full unittest suite with the real FreeCAD test paths configured. Run the browser regression with Playwright and WebKit, then run the live provider, CAD, and slicer flow. A skipped CAD check does not qualify that runtime.
 
@@ -95,15 +95,15 @@ From the checkout root, run the scoped test with `python3 -m unittest discover -
 1. Freeze the candidate commit, worker image, provider model, instructions, and qualification profile. Record the identifiers before asking the owner for a part.
 2. The owner then chooses a previously unseen printable part. Before the first provider call, the owner records the prompt, essential dimensions, tolerances, intended function, and which details the assistant can decide. The owner defines the pass criteria. Keep private prompts and artifacts in local evidence.
 3. Start from an empty project in a phone browser. Allow ordinary clarification. Inspect and download the first model. Independently measure the agreed features in the saved document.
-4. The owner requests a change that adds, removes, or combines a feature. Agree on the new measurements and which earlier features must survive before running the edit. Inspect the child feature tree and exercise a native parameter edit on a disposable copy. Recompute and confirm the intended geometric change.
-5. Select both revisions in turn. Confirm the original bytes and hash are unchanged. Slice the child and match its job to the saved FCStd, inspected mesh, selected profile, and downloaded G-code.
+4. The owner requests a change that adds, removes, or combines a feature. Agree on the new measurements and which earlier features must survive before running the edit. Inspect the child feature tree and exercise a native parameter edit on a disposable copy. Recompute and make sure that the intended geometry changed.
+5. Select both revisions in turn. Make sure that the original bytes and hash stay unchanged. Slice the child and match its job to the saved FCStd, inspected mesh, selected profile, and downloaded G-code.
 6. Record whether the owner accepts the geometry and workflow. Save attempt counts, elapsed time, any repair diagnostics, and the pass or failure for each agreed requirement.
 
 Do not change source, instructions, builders, fixtures, or worker policy to fit the chosen part during acceptance. If a product change is needed, record the failure, freeze the next candidate, and ask for a different unseen part. Plate, cup, Boolean import, multiple-solid rejection, failed repair, disconnect, replay, and role tests remain repeatable regression gates. The release requires both the automated gates and the owner’s held-out test.
 
 ## Reuse and distribution
 
-Reuse the project store, profile snapshots, authorization, active-source UI, and existing FreeCAD export and Orca review logic where their contracts still hold. The FreeCAD runtime supplies native modeling operations. Keep inherited export attribution intact. Before copying any external worker, agent, or modeling code, record its source revision, license and required notices. Review binary redistribution separately if an image bundles CAD or slicer binaries. [FreeCAD project](https://github.com/FreeCAD/FreeCAD) · [Existing third-party notices](../THIRD_PARTY_NOTICES.md)
+Reuse the project store, profile snapshots, authorization, active-source UI, and existing FreeCAD export and Orca review logic where their contracts still hold. The FreeCAD runtime supplies native modeling operations. Keep inherited export attribution intact. Before copying any external worker, agent, or modeling code, record its source revision, license and required notices. If an image bundles CAD or slicer binaries, review binary redistribution separately. [FreeCAD project](https://github.com/FreeCAD/FreeCAD) · [Existing third-party notices](../THIRD_PARTY_NOTICES.md)
 
 
 ## Review the shape

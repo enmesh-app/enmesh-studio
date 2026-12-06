@@ -1,52 +1,44 @@
-# Desktop Editing & Integrations
+# Desktop Editing and Integrations
 
-Enmesh Studio connects with FreeCAD Desktop for local geometry editing and integrates with **Enmesh Hub**, Manyfold, and Printbuddy over open HTTP APIs.
-
----
+Enmesh Studio connects with FreeCAD Desktop for local geometry editing and integrates with Enmesh Hub, Manyfold, and Printbuddy over open HTTP APIs.
 
 ## Edit a Revision in FreeCAD Desktop
 
-Select any revision and choose **Open in FreeCAD** to open an editable copy locally. Saving in FreeCAD automatically imports a child revision into the same project so you can continue reviewing, iterating, or slicing in the browser.
+Select any revision and click Open in FreeCAD to open an editable local copy. When you save in FreeCAD, a child revision imports back into the same project automatically.
 
-This optional integration pairs one maker account with one private desktop over a dedicated shared exchange directory (separate from project storage and owned by the same user):
+This integration pairs one maker account with one private desktop over a shared exchange directory owned by the same user:
 
 | Environment Variable | Where to Set | Value |
 | :--- | :--- | :--- |
-| `ENMESH_DESKTOP_EXCHANGE` | Both processes | Absolute path to the shared exchange directory |
-| `ENMESH_DESKTOP_URL` | Enmesh Studio | HTTPS origin of the browser desktop |
-| `ENMESH_DESKTOP_SUBJECT` | Enmesh Studio (with OIDC) | Enrolled maker's verified OIDC `sub` claim |
+| `ENMESH_DESKTOP_EXCHANGE` | Both processes | Absolute path to shared exchange directory |
+| `ENMESH_DESKTOP_URL` | Enmesh Studio | HTTPS origin of browser desktop |
+| `ENMESH_DESKTOP_SUBJECT` | Enmesh Studio (with OIDC) | Enrolled maker OIDC `sub` claim |
 
-Loopback deployments use local identity; reverse-proxy deployments require OIDC for desktop editing. See [desktop/README.md](../desktop/README.md) for companion installation steps.
+Loopback installs use local identity, whereas reverse-proxy installs require OIDC for desktop editing. See [desktop/README.md](../desktop/README.md) for companion installation steps.
 
----
+## Save a Revision to Enmesh Hub or Manyfold
 
-## Save a Revision to Enmesh Hub / Manyfold
-
-Push editable FreeCAD source documents and STL previews directly into your 3D parts library over the Manyfold-compatible v0 HTTP API.
+Upload editable FreeCAD source documents and STL previews into your 3D library over the Manyfold v0 HTTP API:
 
 | Environment Variable | Value |
 | :--- | :--- |
-| `STUDIO_MANYFOLD_ORIGIN` | HTTPS origin of your Enmesh Hub or Manyfold instance |
-| `STUDIO_MANYFOLD_TOKEN_FILE` | Absolute path to a restricted file containing a bearer token with `upload` and `write` scopes |
+| `STUDIO_MANYFOLD_ORIGIN` | HTTPS origin of your Enmesh Hub or Manyfold server |
+| `STUDIO_MANYFOLD_TOKEN_FILE` | Path to a restricted file holding an `upload` and `write` bearer token |
 
-Select a revision and choose **Save to Manyfold** to upload the editable `.FCStd` document and `.stl` preview together as one model. Enmesh Studio records the returned link on the revision; if a network interruption drops the response after creation starts, check the destination library before retrying to avoid duplicate entries.
-
----
+Select a revision and click Save to Manyfold to upload `.FCStd` and `.stl` files together as one model. Studio saves the returned model link on the revision. If the network drops after upload starts, inspect the library before retrying to avoid duplicates.
 
 ## Save a Slice to Printbuddy
 
-Hand off SHA-256 verified G-code slices to an independent Printbuddy instance for queueing and fleet management.
+Upload SHA-256 verified G-code slices to an independent Printbuddy server:
 
 | Environment Variable | Value |
 | :--- | :--- |
 | `STUDIO_PRINTBUDDY_ORIGIN` | Printbuddy API server origin |
 | `STUDIO_PRINTBUDDY_PUBLIC_ORIGIN` | Browser-accessible Printbuddy origin |
-| `STUDIO_PRINTBUDDY_TOKEN_FILE` | *(Optional)* Absolute path to a restricted file containing an API key with library read/upload access |
+| `STUDIO_PRINTBUDDY_TOKEN_FILE` | Optional path to a restricted file holding an API key |
 
-On any ready job, choose **Save to Printbuddy**. Enmesh Studio reads back the uploaded G-code, verifies its SHA-256 checksum against the job report, and reconciles safely by filename and byte hash on timeout retries before showing **Open in Printbuddy**. Queueing and printing remain separate actions inside Printbuddy.
-
----
+On any ready job, click Save to Printbuddy. Studio reads back the uploaded G-code and compares its SHA-256 checksum with the job report. On timeout retries, it reconciles by filename and hash before showing Open in Printbuddy. Queueing and printing stay separate actions inside Printbuddy.
 
 ## Independence Notice
 
-FreeCAD, OrcaSlicer, Manyfold, and Printbuddy are independent external projects with their own licenses and maintainers. Enmesh Studio integrates with them via local CLI interfaces and open HTTP APIs and is not affiliated with or endorsed by those projects. See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for license details.
+FreeCAD, OrcaSlicer, Manyfold, and Printbuddy remain independent projects with their own licenses and maintainers. Enmesh Studio connects with them over CLI and HTTP APIs and is not affiliated with or endorsed by them. See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for third-party notices.

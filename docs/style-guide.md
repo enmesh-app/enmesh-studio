@@ -1,44 +1,40 @@
 # Enmesh Studio Style Guide
 
-This guide defines engineering, UI/visual design, and copy conventions for **Enmesh Studio**, aligned with the broader [Enmesh Suite](https://enmesh.app).
+This guide defines code, UI, and doc standards for [Enmesh Suite](https://enmesh.app) Studio code.
 
----
+## 1. Python Backend and CAD Worker (`workbench/`, `desktop/`)
 
-## 1. Python Backend & CAD Worker (`workbench/`, `desktop/`)
+- Target Python 3.11+ and prefer the standard library for HTTP serving, JSON parsing, subprocesses, hashing, and unit tests. Keep optional packages isolated in `requirements-oidc.txt`.
+- Add type annotations on public functions and use dataclasses or TypedDicts for job, revision, and profile records.
+- Treat uploaded models, preset files, and exchange directories as untrusted input.
+- Use `dir_fd` and `O_NOFOLLOW` on shared exchange directories (`workbench/desktop_exchange.py`) and call `subprocess.run([...], shell=False)` instead of shell strings.
+- External HTTP clients (`workbench/printbuddy.py`, `workbench/manyfold.py`) must compare `SHA-256` checksums and reconcile on network timeouts rather than sending duplicate `POST` uploads.
+- Keep fixtures under `tests/` synthetic or publicly licensed with zero real secrets, printer IPs, or private models.
 
-- **Python 3.11+ & minimal dependencies:** Prefer the Python standard library for HTTP serving, JSON handling, subprocess orchestration, hashing, and unit tests. Keep optional runtime dependencies isolated (e.g., `requirements-oidc.txt`).
-- **Explicit typing & clean boundaries:** Use type annotations on public functions and dataclasses/TypedDicts for structured job, revision, and profile records.
-- **Defensive filesystem & subprocess handling:**
-  - Treat all uploaded models, preset JSONs, and exchange directories as untrusted input.
-  - Use `dir_fd` + `O_NOFOLLOW` where operating on shared exchange directories (`workbench/desktop_exchange.py`) and never interpolate unsanitized user strings into shell commands (`subprocess.run([...], shell=False)`).
-- **Idempotent external integrations:** External HTTP clients (`workbench/printbuddy.py`, `workbench/manyfold.py`) must verify SHA-256 checksums / reconcile safely on network timeouts rather than blindly issuing duplicate `POST` uploads.
-- **Synthetic test fixtures:** Keep all fixtures under `tests/` synthetic or publicly licensed, with zero real secrets, printer IPs, or private user models.
+## 2. Visual Design and Brand System
 
----
-
-## 2. Visual Design & Brand System
-
-Enmesh Studio shares the Enmesh Suite's machined dark-industrial design system while using **Sky Blue** as its signature component accent:
+Enmesh Studio shares the dark workshop palette of the Enmesh Suite with Sky Blue as its component accent:
 
 | Role | Hex | Usage |
 | :--- | :--- | :--- |
 | Canvas | `#0e1014` | Primary background |
-| Elevated Surface | `#14171f` / `#151922` | Cards, panels, drawers |
+| Card Surface | `#14171f` / `#151922` | Cards, panels, drawers |
 | Hairline Border | `#222732` / `#262c39` | 1px structural dividers |
 | Primary Text | `#edf0f5` | Headings and active labels |
 | Muted Text | `#9aa5b8` / `#7f899c` | Secondary metadata and timestamps |
-| Enmesh Studio Accent | `#38bdf8` (`#bae6fd` highlight) | Primary Studio accent, CAD controls |
-| Enmesh Umbrella / Hub Accent | `#14b8a6` (`#5eead4` highlight) | Enmesh Hub cross-links |
+| Enmesh Studio Accent | `#38bdf8` (`#bae6fd` highlight) | Primary Studio accent and CAD controls |
+| Enmesh Hub Accent | `#14b8a6` (`#5eead4` highlight) | Enmesh Hub cross-links |
 
-### Brand Logos
-- **Enmesh Studio:** `docs/assets/logos/enmesh-studio.svg` (sky-blue isometric CAD wireframe with dashed back edges & parametric top sketch plane).
-- **Enmesh Hub:** `docs/assets/logos/enmesh-hub.svg` (teal hex with radiating spokes).
-- **Enmesh Capture:** `docs/assets/logos/enmesh-capture.svg` (amber viewfinder crystal).
+Suite logos live in `docs/assets/logos/`:
 
----
+- `enmesh-studio.svg`: sky-blue isometric CAD wireframe with dashed back edges and parametric sketch plane.
+- `enmesh-hub.svg`: teal hex with radiating spokes.
+- `enmesh-capture.svg`: amber viewfinder brackets locking onto a 3D crystal.
 
-## 3. Voice, Copy & Attribution
+## 3. Voice, Copy, and Documentation
 
-- **Clear, factual engineering copy:** Describe exact observed behavior—never imply that a completed slice proves physical printer behavior.
-- **Accurate third-party references:** Describe FreeCAD, OrcaSlicer, Manyfold, and Printbuddy as independent external tools integrated over CLI and open HTTP APIs—never as official partners.
-- **Conventional Commits:** Follow [CONTRIBUTING.md](../CONTRIBUTING.md#conventional-commits) for every commit and PR title.
+- Write technical documentation and prose in plain English (`simple-english` skill): short sentences, active voice, simple tenses, condition before command, one word for one meaning, and zero filler words.
+- Run `ste_lint.py` on edited Markdown files before opening a pull request.
+- State exact observed behavior and never imply that a completed slice proves physical printer results.
+- Describe FreeCAD, OrcaSlicer, Manyfold, and Printbuddy as independent external tools integrated over CLI and HTTP APIs. Never call them partners.
+- Follow [CONTRIBUTING.md](../CONTRIBUTING.md#conventional-commits) for every commit and PR title.

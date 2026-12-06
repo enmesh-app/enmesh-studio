@@ -4,7 +4,7 @@ The first release accepts a trusted FreeCAD document and applies one named slici
 
 ## Profile scope
 
-A profile has an ID, a display name, and three settings files: machine, process and filament. Plate type is optional. An installation can have more than one profile for the same machine. Each job copies its settings when submitted. Slicing does not require a network address, printer credentials, controller inventory, or feeder description.
+A profile has an ID, a display name, and three settings files: machine, process and filament. Plate type is optional. An installation can have more than one profile for the same machine. On submission, each job copies its settings. Slicing does not require a network address, printer credentials, controller inventory, or feeder description.
 
 This split follows the native Orca machine, process and filament presets. Printbuddy also keeps connection and provider settings on a printer instance. When a hardware connection is added, its capabilities can be discovered independently of the slicer preset. [Orca preset design](https://github.com/OrcaSlicer/OrcaSlicer/wiki/how_to_create_profiles) · [Printbuddy printer model](https://github.com/vmhomelab/printbuddy/blob/v0.2.5.5/backend/app/models/printer.py)
 
@@ -20,9 +20,9 @@ The builder supports a rectangular plate with zero or two holes and an open cyli
 
 The owner supplies an OpenAI key on the server. The assistant receives the supported operations, recent conversation, and dimensions of the selected revision. The model files and credentials stay on the host. The UI offers the generated model for download and a Slice action for the selected revision. The existing worker records the exact document hash in the review.
 
-An import uses the final printable solid from a FreeCAD document. The preview shows its measured dimensions and a mesh when the part fits the browser preview limit. Selecting a new source clears the old job review. An operator can reopen a previous result from job history.
+An import uses the final printable solid from a FreeCAD document. If the part fits the browser preview limit, the preview shows its measured dimensions and a mesh. Selecting a new source clears the old job review. An operator can reopen a previous result from job history.
 
-Acceptance covers both entry points. Create a cup, change its height, and measure the floor, wall, and cavity of the revised model. Import an equivalent Boolean cut and compare its dimensions. Slice both sources and match each report to the selected document hash. Repeat with a solid plate and check that an unsupported request leaves its last usable revision available.
+Acceptance covers both entry points. Create a cup, change its height, and measure the floor, wall, and cavity of the revised model. Import an equivalent Boolean cut and compare its dimensions. Slice both sources and match each report to the selected document hash. Repeat with a solid plate and make sure that an unsupported request leaves its last usable revision available.
 
 ## Access for a shared installation
 
@@ -36,13 +36,13 @@ The Model Context Protocol (MCP) lets an external assistant call application too
 
 ## Printbuddy library handoff
 
-A maker can save a ready slice from Job review. Enmesh verifies the G-code against its job report and checks the file it reads back from Printbuddy. After verification, the job links to the library file in Printbuddy’s G-code viewer. Starting a print is a separate operator action.
+A maker can save a ready slice from Job review. Enmesh compares the G-code against its job report and reads the uploaded file back from Printbuddy. After readback, the job links to the library file in Printbuddy’s G-code viewer. Starting a print is a separate operator action.
 
 ## Other planned integrations
 
 - Support plate-aware review of pre-sliced jobs, part selection and material assignments.
-- Add printer observations through protocol adapters. Attach optional controllers and material feeds to an instance when the protocol exposes them. Keep declared hardware separate from observed hardware.
-- For a qualified direct printer connection, transfer the selected artifact, verify it on the destination, and ask separately before starting.
+- When a protocol exposes controllers and material feeds, attach them to an instance and keep declared hardware separate from observed hardware.
+- For a qualified direct printer connection, transfer the selected artifact, inspect it on the destination, and ask separately before starting.
 
 These capabilities need their own implementation and acceptance tests. A successful offline slice does not qualify a transfer, print start, or material change.
 
@@ -54,6 +54,6 @@ The reusable part of this milestone is the native FreeCAD import and its link to
 
 ## Optional hardware profiles
 
-A printer instance can eventually reference its slicer preset, a protocol adapter, optional controller boards, and material feeds. Each has its own identity and revision. Names provided by an operator serve as labels. A board or feeder remains unknown when a connection cannot identify it. No controller inventory is needed to start slicing.
+A printer instance can eventually reference its slicer preset, a protocol adapter, optional controller boards, and material feeds. Each has its own identity and revision. Names provided by an operator serve as labels. A board or feeder remains unknown unless a connection identifies it. No controller inventory is needed to start slicing.
 
-An adapter can discover more than one MCU (microcontroller) and multiple material units. Record each unit and slot separately from the logical tool map. Keep declared capabilities, live readings, and hardware qualification separate. Replacing a feeder preserves the old review but invalidates pending actions that depend on it.
+An adapter can discover more than one MCU (microcontroller) and multiple material units. Record each unit and slot separately from the logical tool map. Keep declared capabilities, live readings, and hardware qualification separate. If a connection cannot identify a board or feeder, it stays unknown. Replacing a feeder preserves the old review but invalidates pending actions that depend on it.
