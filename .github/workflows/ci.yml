@@ -58,3 +58,7 @@ jobs:
 
       - name: Run unit test suite
         run: python3 -m unittest discover -s tests
+
+  docs-lint:
+    name: Docs Lint
+    uses: enmesh-app/.github/.github/workflows/docs-lint.yml@main
