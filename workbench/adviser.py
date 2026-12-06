@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from urllib import error, request
 
+from . import typesafe_gate
 from .cad_worker.modeling import MODELING_PRELUDE
 
 DEFAULT_MODEL = "gpt-6.2-sol"
@@ -356,7 +357,28 @@ Use recompose only if the overall arrangement must change. Use none for an accep
 
 def _review_geometry(context, brief, candidate, parent_image, timeout):
     started = time.monotonic()
-    recognition = _recognize(candidate, timeout)
+    if typesafe_gate.gate_status()["enabled"]:
+        try:
+            gate = typesafe_gate.screen_candidate(
+                context,
+                candidate,
+                parent_image,
+                timeout=min(15.0, max(1.0, timeout)),
+            )
+        except typesafe_gate.TypeSafeGateError as exc:
+            raise AdviserError(str(exc)) from None
+        if gate["action"] == "pass":
+            return {
+                "passed": True,
+                "repair": "none",
+                "observation": gate["observation"],
+                "screened_by": "typesafe-jev",
+                "risk": gate["risk"],
+            }
+        remaining_after_gate = timeout - (time.monotonic() - started)
+        if remaining_after_gate < 1:
+            raise AdviserError("The visual review reached its time limit.")
+    recognition = _recognize(candidate, max(1.0, timeout - (time.monotonic() - started)))
     remaining = timeout - (time.monotonic() - started)
     if remaining < 1:
         raise AdviserError("The visual review reached its time limit.")
