@@ -105,6 +105,16 @@ Set `OPENAI_API_KEY` in the server environment (default model `gpt-6.2-sol`, ove
 
 The model provider receives recent chat messages, the design brief, selected modeling context, and monochrome candidate or parent renders. `.FCStd` files, slicer presets, and G-code stay local. See [conversational-cad.md](conversational-cad.md) and [design-workspace.md](design-workspace.md).
 
+### Optional TypeSafe Visual Gate
+
+To screen rendered previews with TypeSafe Jev before calling the frontier visual reviewer, set both environment variables on the server:
+
+- `TYPESAFE_API_KEY`: server API key for `https://api.typesafe.ai/v1/systemone` (disabled by default)
+- `ENMESH_TYPESAFE_VISUAL_GATE=true`: turns on visual pre-screening ahead of frontier review
+- `TYPESAFE_MODEL`: optional model ID override (default `jev-latest`)
+
+Clear passes skip the two frontier vision calls. Uncertain or failing renders escalate to the frontier reviewer.
+
 ## Slice Review Reports
 
 Each completed slice report stores the source revision, selected profile, output artifact, SHA-256 hashes, tool choices, and key settings parsed from G-code.
