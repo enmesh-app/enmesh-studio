@@ -16,9 +16,21 @@ This integration pairs one maker account with one private desktop over a shared 
 
 Loopback installs use local identity. Reverse-proxy installs require OIDC for desktop editing. See [desktop/README.md](../desktop/README.md) for exchange session details.
 
-## Save a Revision to Enmesh Hub or Manyfold
+## Save a Revision to Enmesh Hub
 
-Upload SolidCraft source documents, STEP interchange files, and STL previews into your 3D library over the Manyfold v0 HTTP API:
+Upload SolidCraft source documents, STEP interchange files, STL meshes, CAD program timelines, measurements, review checks, and optional G-code natively over `POST /api/v1/ingest/revisions`:
+
+| Environment Variable | Value |
+| :--- | :--- |
+| `STUDIO_ENMESH_HUB_ORIGIN` | Enmesh Hub API server origin (HTTPS or local loopback HTTP) |
+| `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` | Optional browser-accessible Enmesh Hub origin (defaults to API origin) |
+| `STUDIO_ENMESH_HUB_TOKEN_FILE` | Path to a restricted file holding an `enm_...` API key with `write` scope |
+
+Select a revision and click **Save to Enmesh Hub**. Studio sends `model.sc`, `model.step` (when generated), `model.stl`, `program.json`, measurements, checks, and optional verified G-code with `Idempotency-Key: enmesh-rev:<project_id>:<revision_id>`. Transient timeouts retry with the same key so Enmesh Hub links existing revisions without creating duplicate Model Sets.
+
+## Save a Revision to Manyfold (v0 API)
+
+Upload SolidCraft source documents, STEP interchange files, and STL previews into a Manyfold server over the Manyfold v0 HTTP API:
 
 | Environment Variable | Value |
 | :--- | :--- |

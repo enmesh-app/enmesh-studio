@@ -248,6 +248,19 @@ class ProjectStore:
             raise ValueError("The saved mesh does not match its revision record")
         return content
 
+    def program_bytes(self, identifier: str, revision_id: str) -> bytes | None:
+        revision, _ = self.revision(identifier, revision_id)
+        expected = revision.get("program_sha256")
+        if not isinstance(expected, str):
+            return None
+        program = self._folder(identifier) / "revisions" / revision_id / "program.json"
+        if program.is_symlink() or not program.is_file():
+            raise ValueError("The saved CAD program is missing")
+        content = program.read_bytes()
+        if not content or hashlib.sha256(content).hexdigest() != expected:
+            raise ValueError("The saved CAD program does not match its revision record")
+        return content
+
     def visual_review_bytes(self, identifier: str, revision_id: str) -> bytes:
         revision, model = self.revision(identifier, revision_id)
         expected = revision.get("visual_review_sha256")
