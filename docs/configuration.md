@@ -116,6 +116,50 @@ To screen rendered previews with TypeSafe Jev before calling the frontier visual
 
 Clear passes skip the two frontier vision calls. Uncertain or failing renders escalate to the frontier reviewer.
 
+## Enmesh Hub Revision Sync and Docker Compose
+
+To upload reviewed revisions natively to Enmesh Hub, set these environment variables on Enmesh Studio:
+
+| Environment Variable | Value |
+| :--- | :--- |
+| `STUDIO_ENMESH_HUB_ORIGIN` | Enmesh Hub API origin (HTTPS or local loopback HTTP) |
+| `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` | Optional browser-accessible Enmesh Hub origin (defaults to API origin) |
+| `STUDIO_ENMESH_HUB_TOKEN_FILE` | Path to a restricted file holding an `enm_...` workspace API key |
+
+Create the token file with mode `0600` before starting Studio. Mount host-installed `solidcraft-cli` and `OrcaSlicer` binaries plus the matching JSON preset catalog into the container. Enmesh Studio does not bundle `solidcraft-cli` or `OrcaSlicer` binaries in its container image.
+
+```yaml
+services:
+  enmesh-studio:
+    image: ghcr.io/enmesh-app/enmesh-studio:latest
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      STUDIO_SOLIDCRAFT_BIN: /opt/bin/solidcraft-cli
+      STUDIO_ORCA_CATALOG_ROOT: /opt/orca-catalog/resources/profiles
+      STUDIO_ORCA_CATALOG_VERSION: v2.5.3
+      STUDIO_ENMESH_HUB_ORIGIN: https://hub.example.com
+      STUDIO_ENMESH_HUB_TOKEN_FILE: /run/secrets/enmesh-hub-token.txt
+    volumes:
+      - ./studio-data:/data
+      - /usr/local/bin/solidcraft-cli:/opt/bin/solidcraft-cli:ro
+      - /opt/orcaslicer/OrcaSlicer:/opt/orca/OrcaSlicer:ro
+      - ./orca-catalog:/opt/orca-catalog:ro
+      - ./secrets/enmesh-hub-token.txt:/run/secrets/enmesh-hub-token.txt:ro
+    command:
+      - python3
+      - -m
+      - workbench
+      - --data-dir
+      - /data
+      - --orca
+      - /opt/orca/OrcaSlicer
+      - --listen
+      - 0.0.0.0
+      - --port
+      - "8765"
+```
+
 ## Slice Review Reports
 
 Each completed slice report stores the source revision, selected profile, output artifact, SHA-256 hashes, tool choices, and key settings parsed from G-code.

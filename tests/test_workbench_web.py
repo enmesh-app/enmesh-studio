@@ -129,6 +129,75 @@ class WebMilestoneTests(unittest.TestCase):
                                  (200, {"url": url}))
         self.server.manyfold.save.assert_called_once()
 
+    def test_enmesh_hub_save_exports_bundle_and_recovers_pending_receipt(self):
+        project_id, revision_id = "d" * 32, "e" * 32
+        source = self.root / "hub-model.sc"
+        source.write_bytes(b"editable-sc")
+        self.server.projects = Mock()
+        self.server.projects.get.return_value = {"id": project_id, "name": "Sensor Mount"}
+        self.server.projects.revision.return_value = (
+            {
+                "id": revision_id,
+                "parent_id": "f" * 32,
+                "measurements": {"width_mm": 40.0, "depth_mm": 25.0, "height_mm": 12.0},
+                "checks": [{"kind": "extent", "passed": True}],
+                "design_brief": "Mounting bracket v2",
+            },
+            source,
+        )
+        self.server.projects.model_bytes.return_value = b"editable-sc"
+        self.server.projects.step_bytes.return_value = b"step-data"
+        self.server.projects.mesh_bytes.return_value = b"mesh-data"
+        self.server.projects.program_bytes.return_value = b'{"steps":["pad"]}'
+        expected = {
+            "model_set_id": "123e4567-e89b-12d3-a456-426614174000",
+            "url": "https://hub.example.test/models/123e4567-e89b-12d3-a456-426614174000",
+            "idempotency_key": f"enmesh-rev:{project_id}:{revision_id}",
+            "replayed": False,
+            "files": [{"filename": "model.sc"}],
+        }
+
+        def publish(**kwargs):
+            self.assertEqual(
+                kwargs["files"],
+                [
+                    ("model_sc", "model.sc", b"editable-sc"),
+                    ("model_step", "model.step", b"step-data"),
+                    ("model_stl", "model.stl", b"mesh-data"),
+                    ("program_json", "program.json", b'{"steps":["pad"]}'),
+                ],
+            )
+            self.assertEqual(kwargs["dimensions_mm"], {"x": 40.0, "y": 25.0, "z": 12.0})
+            self.assertEqual(kwargs["checks"], [{"kind": "extent", "passed": True}])
+            kwargs["mark_pending"]()
+            self.assertTrue(json.loads(source.with_name("enmesh_hub.json").read_text())["pending"])
+            return expected
+
+        self.server.enmesh_hub = Mock(origin="https://hub.example.test")
+        self.server.enmesh_hub.save.side_effect = publish
+        self.assertEqual(self.request("GET", "/api/session")[1]["enmesh_hub"], True)
+        route = f"/api/projects/{project_id}/revisions/{revision_id}/enmesh-hub"
+        with patch("workbench.web.export_stl", side_effect=AssertionError("Use the inspected mesh")):
+            for _ in range(2):
+                self.assertEqual(
+                    self.request("POST", route, body=b"{}", headers={"Content-Type": "application/json"}),
+                    (200, expected),
+                )
+        self.server.enmesh_hub.save.assert_called_once()
+
+        # Pending receipt from an interrupted call replays safely through idempotency key
+        source.with_name("enmesh_hub.json").write_text(
+            json.dumps({"pending": True, "origin": "https://hub.example.test", "job_id": None}),
+            encoding="utf-8",
+        )
+        replayed = {**expected, "replayed": True}
+        self.server.enmesh_hub.save.side_effect = lambda **kwargs: replayed
+        self.assertEqual(
+            self.request("POST", route, body=b"{}", headers={"Content-Type": "application/json"}),
+            (200, replayed),
+        )
+        self.assertEqual(self.server.enmesh_hub.save.call_count, 2)
+
     def test_printbuddy_save_requires_maker_and_keeps_verified_receipt(self):
         identifier = "a" * 32
         folder = self.store.data_dir / identifier

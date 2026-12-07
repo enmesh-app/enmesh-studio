@@ -274,7 +274,7 @@
             <div class="view-toolbar"><strong>Model view</strong><label class="select-wrap"><span class="sr">View angle</span><select id="viewAngle" aria-label="View angle"><option value="review" hidden>Reviewed views</option><option value="iso">Isometric</option><option value="top">Top</option><option value="front">Front</option></select></label></div>
             <div id="geometry"><div class="preview-empty muted">A preview appears after you create or import a model.</div></div>
           </div>
-          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
+          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
         </div>
       </section>
       <section class="card" id="assistantCard" aria-labelledby="assistantHeading">
@@ -325,8 +325,11 @@
   const messageForm = document.getElementById('messageForm');
   const sendButton = document.getElementById('sendMessage');
   const sliceRevisionButton = document.getElementById('sliceRevision');
+  const saveEnmeshHub = document.getElementById('saveEnmeshHub');
+  const enmeshHubModel = document.getElementById('enmeshHubModel');
   const saveManyfold = document.getElementById('saveManyfold');
   const manyfoldModel = document.getElementById('manyfoldModel');
+  let enmeshHubConfigured = false;
   let manyfoldConfigured = false;
   let printbuddyConfigured = false;
   const printbuddySaves = new Map();
@@ -884,6 +887,8 @@
     sliceRevisionButton.disabled = !canMake || !activeSource || !document.getElementById('profile').value;
     if (prepareSlice) prepareSlice.classList.toggle('hidden', !canMake || !activeSource);
     if (prepareSlice) prepareSlice.disabled = !canMake || !activeSource || watchingRun;
+    saveEnmeshHub.disabled = !canMake || !enmeshHubConfigured || !selectedRevision;
+    enmeshHubModel.classList.add("hidden");
     saveManyfold.disabled = !canMake || !manyfoldConfigured || !selectedRevision;
     manyfoldModel.classList.add("hidden");
     revisionNotice.textContent = selectedRevision ? `Revision ${revisions.indexOf(selectedRevision) + 1} ready for review.` : '';
@@ -1025,6 +1030,27 @@
       }
     } finally {
       if (epoch === sourceEpoch) setWorking(false);
+    }
+  };
+  saveEnmeshHub.onclick = async () => {
+    if (!currentProject || !selectedRevision) return;
+    const projectId = currentProject.id;
+    const revisionId = selectedRevision.id;
+    const current = () => currentProject?.id === projectId && selectedRevision?.id === revisionId;
+    saveEnmeshHub.disabled = true;
+    revisionNotice.textContent = 'Saving this revision to Enmesh Hub…';
+    try {
+      const result = await request(`/api/projects/${projectId}/revisions/${revisionId}/enmesh-hub`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'
+      });
+      if (!current()) return;
+      enmeshHubModel.href = result.url;
+      enmeshHubModel.classList.remove('hidden');
+      revisionNotice.textContent = result.replayed ? 'Synced existing revision with Enmesh Hub.' : 'Saved to Enmesh Hub.';
+    } catch (error) {
+      if (current()) revisionNotice.textContent = error.message;
+    } finally {
+      if (current()) saveEnmeshHub.disabled = false;
     }
   };
   saveManyfold.onclick = async () => {
@@ -1577,8 +1603,10 @@
         revisionDetails.append(downloadModel, downloadStep);
         try { desktopEdit = JSON.parse(sessionStorage.getItem(editStorageKey)); } catch (_) {}
       }
+      enmeshHubConfigured = session.enmesh_hub === true;
       manyfoldConfigured = session.manyfold === true;
       printbuddyConfigured = session.printbuddy === true;
+      saveEnmeshHub.classList.toggle('hidden', !canMake || !enmeshHubConfigured);
       saveManyfold.classList.toggle('hidden', !canMake || !manyfoldConfigured);
       document.getElementById('sessionRole').textContent = canMake ? 'Maker access' : 'Viewer access';
       document.querySelectorAll('.maker-only').forEach(node => node.classList.toggle('hidden', !canMake));

@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import re
 import shutil
@@ -22,6 +23,7 @@ from .adviser import AdviserError, configure_status
 from .auth import FLOW_COOKIE, SESSION_COOKIE, SESSION_SECONDS, OIDCAuth, cookie_value, set_cookie
 from .cad_worker import SUPPORTED_DOCUMENT_SUFFIXES, CadWorkerError
 from .desktop_exchange import DesktopExchange
+from .enmesh_hub import EnmeshHub, EnmeshHubError, EnmeshHubRejected
 from .manyfold import Manyfold, ManyfoldError
 from .pipeline import PipelineError, export_stl, run_job
 from .printbuddy import Printbuddy, PrintbuddyError, PrintbuddyPending
@@ -46,6 +48,32 @@ def _write_json(path: Path, value: dict) -> None:
         handle.flush()
         os.fsync(handle.fileno())
     temp.replace(path)
+
+
+def _extract_dimensions_mm(raw: object) -> dict[str, float] | None:
+    if not isinstance(raw, dict):
+        return None
+    for keys in (("width_mm", "depth_mm", "height_mm"), ("length_mm", "width_mm", "thickness_mm")):
+        vals = [raw.get(k) for k in keys]
+        if all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 for v in vals):
+            return {"x": float(vals[0]), "y": float(vals[1]), "z": float(vals[2])}
+    bbox = raw.get("bbox_mm")
+    if (isinstance(bbox, list) and len(bbox) == 3
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 for v in bbox)):
+        return {"x": float(bbox[0]), "y": float(bbox[1]), "z": float(bbox[2])}
+    return None
+
+
+def _format_hub_measurements(raw: object) -> list[dict[str, object]]:
+    if isinstance(raw, list):
+        return [item for item in raw if isinstance(item, dict) and isinstance(item.get("name"), str) and item.get("name")]
+    if not isinstance(raw, dict):
+        return []
+    formatted: list[dict[str, object]] = []
+    for key, val in raw.items():
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val):
+            formatted.append({"name": str(key), "valueMm": float(val)})
+    return formatted
 
 
 def _load_profiles(path: Path) -> dict[str, dict]:
@@ -337,6 +365,12 @@ class LocalServer(ThreadingHTTPServer):
         if bool(manyfold_origin) != bool(manyfold_token):
             raise ValueError("Manyfold needs both its origin and token file.")
         self.manyfold = Manyfold(manyfold_origin, manyfold_token) if manyfold_origin and manyfold_token else None
+        hub_origin = os.environ.get("STUDIO_ENMESH_HUB_ORIGIN")
+        hub_public = os.environ.get("STUDIO_ENMESH_HUB_PUBLIC_ORIGIN")
+        hub_token = os.environ.get("STUDIO_ENMESH_HUB_TOKEN_FILE")
+        if any((hub_origin, hub_public, hub_token)) and not (hub_origin and hub_token):
+            raise ValueError("Enmesh Hub needs both its origin and token file.")
+        self.enmesh_hub = EnmeshHub(hub_origin, hub_token, hub_public) if hub_origin and hub_token else None
         printbuddy_origin = os.environ.get("STUDIO_PRINTBUDDY_ORIGIN")
         printbuddy_public = os.environ.get("STUDIO_PRINTBUDDY_PUBLIC_ORIGIN")
         printbuddy_token = os.environ.get("STUDIO_PRINTBUDDY_TOKEN_FILE")
@@ -506,6 +540,8 @@ class LocalHandler(BaseHTTPRequestHandler):
             session = {"role": self._role(), "oidc": self.server.auth is not None}
             if self._desktop_owner() is not None:
                 session["desktop"] = self.server.desktop_url
+            if self.server.enmesh_hub is not None:
+                session["enmesh_hub"] = True
             if self.server.manyfold is not None:
                 session["manyfold"] = True
             if self.server.printbuddy is not None:
@@ -653,6 +689,105 @@ class LocalHandler(BaseHTTPRequestHandler):
                     self._json(200, job)
             except FileNotFoundError:
                 self._error(404, "Job not found")
+
+    def _save_enmesh_hub(self, project_id: str, revision_id: str, job_id: str | None = None) -> dict:
+        revision, source = self.server.projects.revision(project_id, revision_id)
+        project = self.server.projects.get(project_id)
+        receipt = source.with_name("enmesh_hub.json")
+        with source.with_name("enmesh_hub.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError("This revision is already being saved to Enmesh Hub.") from None
+            if receipt.exists():
+                previous = json.loads(receipt.read_text(encoding="utf-8"))
+                saved_origin = previous.get("origin")
+                if saved_origin is not None and saved_origin != self.server.enmesh_hub.origin:
+                    raise ValueError("This revision used a different Enmesh Hub destination.")
+                if not previous.get("pending") and previous.get("url") and previous.get("model_set_id"):
+                    if job_id is not None and previous.get("job_id") != job_id:
+                        raise ValueError("This revision was already saved to Enmesh Hub.")
+                    return {
+                        key: previous[key]
+                        for key in ("model_set_id", "url", "idempotency_key", "replayed", "files")
+                        if key in previous
+                    }
+                if previous.get("pending") and job_id != previous.get("job_id"):
+                    raise ValueError("A pending Enmesh Hub save used a different slice job.")
+
+            content = self.server.projects.model_bytes(project_id, revision_id)
+            step_content = self.server.projects.step_bytes(project_id, revision_id)
+            inspected_mesh = self.server.projects.mesh_bytes(project_id, revision_id)
+            if inspected_mesh is None:
+                with tempfile.TemporaryDirectory(prefix="enmesh-hub-stl-") as temporary:
+                    folder = Path(temporary)
+                    doc_path = folder / "model.sc"
+                    mesh_path = folder / "model.stl"
+                    doc_path.write_bytes(content)
+                    export_stl(doc_path, mesh_path, self.server.store.solidcraft)
+                    stl_content = mesh_path.read_bytes()
+            else:
+                stl_content = inspected_mesh
+
+            files: list[tuple[str, str, bytes]] = [("model_sc", "model.sc", content)]
+            if step_content is not None:
+                files.append(("model_step", "model.step", step_content))
+            files.append(("model_stl", "model.stl", stl_content))
+
+            if hasattr(self.server.projects, "program_bytes"):
+                program_content = self.server.projects.program_bytes(project_id, revision_id)
+                if program_content is not None:
+                    files.append(("program_json", "program.json", program_content))
+
+            if job_id is not None:
+                job = self.server.store.get(job_id)
+                if job.get("status") != "ready":
+                    raise ValueError("The slice is not ready for Enmesh Hub.")
+                if job.get("source_revision") != {"project_id": project_id, "revision_id": revision_id}:
+                    raise ValueError("The slice job does not belong to this revision.")
+                job_dir = self.server.store.job_path(job_id)
+                artifact = job_dir / "output.gcode"
+                expected = job.get("review", {}).get("artifact", {})
+                gcode_content = artifact.read_bytes()
+                if (hashlib.sha256(gcode_content).hexdigest() != expected.get("sha256")
+                        or len(gcode_content) != expected.get("size")):
+                    raise ValueError("The G-code no longer matches its review.")
+                files.append(("gcode", f"enmesh-{revision_id[:12]}-{job_id[:8]}.gcode", gcode_content))
+
+            raw_measurements = revision.get("measurements")
+            measurements = _format_hub_measurements(raw_measurements)
+            dimensions_mm = _extract_dimensions_mm(raw_measurements)
+            checks = [item for item in (revision.get("checks") or []) if isinstance(item, dict)]
+            project_name = project.get("name") or f"Enmesh Studio {project_id[:8]}"
+            title = f"{project_name} ({revision['id'][:12]})"
+            description = revision.get("design_brief") if isinstance(revision.get("design_brief"), str) else None
+
+            try:
+                result = self.server.enmesh_hub.save(
+                    project_id=project_id,
+                    project_name=project_name,
+                    revision_id=revision_id,
+                    parent_revision_id=revision.get("parent_id"),
+                    files=files,
+                    measurements=measurements,
+                    checks=checks,
+                    dimensions_mm=dimensions_mm,
+                    title=title,
+                    description=description,
+                    mark_pending=lambda: _write_json(
+                        receipt,
+                        {"pending": True, "origin": self.server.enmesh_hub.origin, "job_id": job_id},
+                    ),
+                )
+            except EnmeshHubRejected:
+                receipt.unlink(missing_ok=True)
+                raise
+
+            _write_json(
+                receipt,
+                {**result, "origin": self.server.enmesh_hub.origin, "job_id": job_id},
+            )
+            return result
 
     def _save_manyfold(self, project_id: str, revision_id: str) -> dict:
         revision, source = self.server.projects.revision(project_id, revision_id)
@@ -820,6 +955,33 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._error(502, str(exc))
             except Exception:
                 self._error(502, "The assistant is unavailable. Please retry this message.")
+        elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/revisions/[0-9a-f]{32}/enmesh-hub", path):
+            if self.server.enmesh_hub is None:
+                self._error(404, "Enmesh Hub is not configured")
+                return
+            parts = path.split("/")
+            try:
+                request = self._json_body()
+                if request and set(request) != {"job_id"}:
+                    raise ValueError("Provide an empty JSON object or job_id")
+                job_id = request.get("job_id") if request else None
+                if job_id is not None and (not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id)):
+                    raise ValueError("Invalid job ID")
+            except ValueError as exc:
+                self._error(400, str(exc))
+                return
+            try:
+                self._json(200, self._save_enmesh_hub(parts[3], parts[5], job_id=job_id))
+            except FileNotFoundError:
+                self._error(404, "Revision or job not found")
+            except ValueError as exc:
+                self._error(409, str(exc))
+            except EnmeshHubRejected as exc:
+                self._error(400, str(exc))
+            except EnmeshHubError as exc:
+                self._error(502, str(exc))
+            except PipelineError:
+                self._error(422, "SolidCraft could not export this revision for Enmesh Hub.")
         elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/revisions/[0-9a-f]{32}/manyfold", path):
             if self.server.manyfold is None:
                 self._error(404, "Manyfold is not configured")
