@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 DEFAULT_MODEL = "gpt-6.2-sol"
 MAX_RESPONSE = 2 * 1024 * 1024
+LOOPBACK = ("localhost", "127.0.0.1", "::1")
 NAMES = {"openai": "OpenAI", "openai-compatible": "OpenAI-compatible server",
          "ollama": "Ollama", "openrouter": "OpenRouter", "anthropic": "Anthropic", "gemini": "Gemini"}
 
@@ -37,7 +38,7 @@ class Provider:
 def _chat_url(base: str, variable: str) -> str:
     try:
         parts = urlsplit(base)
-        local = parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1", "::1")
+        local = parts.scheme == "http" and parts.hostname in LOOPBACK
         if (not parts.hostname or parts.username is not None or parts.password is not None
                 or parts.query or parts.fragment or parts.port == 0 or "\\" in base
                 or not base.isascii() or any(ord(c) <= 32 or ord(c) == 127 for c in base)
@@ -177,7 +178,16 @@ class _NoRedirect(request.HTTPRedirectHandler):
         return None
 
 
-_opener = request.build_opener(_NoRedirect)
+class _ProviderProxy(request.ProxyHandler):
+    """Keep local model requests on this host even without NO_PROXY."""
+
+    def proxy_open(self, req, proxy, type):
+        if urlsplit(req.full_url).hostname in LOOPBACK:
+            return None
+        return super().proxy_open(req, proxy, type)
+
+
+_opener = request.build_opener(_NoRedirect, _ProviderProxy)
 
 
 def provider_json(instructions: str, content: list[str | bytes], *, name: str, schema: dict,

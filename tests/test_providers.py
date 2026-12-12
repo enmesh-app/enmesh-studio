@@ -8,6 +8,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
+from urllib import request
 from urllib.error import HTTPError
 
 from workbench import adviser, pipeline, providers
@@ -163,6 +164,13 @@ class ProviderTests(unittest.TestCase):
             for env in (_clean_env(), run.call_args.kwargs["env"]):
                 self.assertFalse(any(key.endswith("_API_KEY") for key in env))
 
+    def test_remote_provider_keeps_the_configured_proxy(self):
+        proxy = providers._ProviderProxy({})
+        req = request.Request("https://fixture.invalid/v1/chat/completions")
+        with patch.object(request.ProxyHandler, "proxy_open") as forward:
+            proxy.proxy_open(req, "http://proxy.invalid", "https")
+            forward.assert_called_once_with(req, "http://proxy.invalid", "https")
+
     def test_loopback_compatible_server_and_redirect_rejection(self):
         received = []
 
@@ -188,7 +196,10 @@ class ProviderTests(unittest.TestCase):
             try:
                 env = {"STUDIO_AI_PROVIDER": "ollama", "OLLAMA_MODEL": "local",
                        "OLLAMA_BASE_URL": f"http://127.0.0.1:{server.server_port}/v1"}
-                with patch.dict(os.environ, env, clear=True):
+                # Simulate an inherited HTTP proxy without relying on the host's proxy settings.
+                proxy = providers._ProviderProxy({"http": "http://127.0.0.1:1"})
+                opener = request.build_opener(providers._NoRedirect, proxy)
+                with patch.dict(os.environ, env, clear=True), patch.object(providers, "_opener", opener):
                     self.assertEqual(adviser.advise([], None)["message"], "Size?")
                     with self.assertRaisesRegex(adviser.AdviserError, "HTTP 302"):
                         adviser._native_decision({})
