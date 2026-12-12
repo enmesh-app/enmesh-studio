@@ -1,12 +1,14 @@
-"""Opt-in TypeSafe Jev visual review gate before frontier CAD vision review."""
+"""Opt-in TypeSafe Jev decisions for CAD failures and visual review."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import json
+import logging
 import math
 import os
+from http.client import HTTPException
 from typing import Any
 from urllib import error, request
 from urllib.parse import urlsplit
@@ -53,12 +55,16 @@ VISUAL_GATE_QUESTIONS: dict[str, Any] = {
 
 
 class TypeSafeGateError(RuntimeError):
-    """Raised when the opt-in TypeSafe visual gate fails or returns invalid data."""
+    """Raised when a TypeSafe request fails or returns invalid data."""
 
 
 def _validate_base_url(raw: str) -> str:
     value = raw.strip().rstrip("/")
-    parsed = urlsplit(value)
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except ValueError:
+        raise TypeSafeGateError("Invalid TYPESAFE_BASE_URL.") from None
     loopback = parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost")
     if (
         not (parsed.scheme == "https" or loopback)
@@ -179,12 +185,9 @@ def _read_choice(answers: dict[str, Any], name: str, allowed: tuple[str, ...]) -
     if chosen not in allowed or not isinstance(probs, dict):
         raise TypeSafeGateError(f"TypeSafe Choice '{name}' returned invalid option data.")
     raw_prob = probs.get(chosen)
-    if isinstance(raw_prob, bool) or not isinstance(raw_prob, (int, float)) or not math.isfinite(raw_prob):
+    if isinstance(raw_prob, bool) or not isinstance(raw_prob, (int, float)) or not 0 <= raw_prob <= 1:
         raise TypeSafeGateError(f"TypeSafe Choice '{name}' returned invalid probability.")
-    prob = float(raw_prob)
-    if not 0.0 <= prob <= 1.0:
-        raise TypeSafeGateError(f"TypeSafe Choice '{name}' probability is out of [0, 1] bounds.")
-    return chosen, prob
+    return chosen, float(raw_prob)
 
 
 def evaluate_visual_gate_answers(answers: dict[str, Any], *, has_parent: bool = False) -> dict[str, Any]:
@@ -264,7 +267,66 @@ def screen_candidate(
         raw_assets["parent_sheet"] = parent_png
     redacted_payload = _redact_payload(payload, raw_assets)
 
-    endpoint = f"{status['base_url']}/v1/systemone"
+    data = _post(status["base_url"], payload, headers, timeout)
+    decision = evaluate_visual_gate_answers(data.get("answers"), has_parent=bool(parent_png))
+    return {
+        **decision,
+        "model": data.get("model") or status["model"],
+        "request_payload": redacted_payload,
+    }
+
+
+# Only these fixed labels can leave Studio. Never forward a command, log, or model name.
+KERNEL_TERMS = frozenset({
+    "body", "bodies", "shell", "solid", "separate", "open", "empty", "compound",
+    "wire", "contour", "intersecting", "closed", "planar", "loop", "curve",
+    "edge", "blend", "radius", "tangent", "bevel", "spine", "offset",
+    "argument", "reference", "missing", "undefined", "invalid", "index", "range",
+})
+FAILURE_CATEGORIES = {
+    "connectivity": "solid connectivity",
+    "sketch": "sketch geometry",
+    "edge": "fillet or chamfer",
+    "script": "CAD script",
+    "unknown": "CAD command",
+}
+
+
+def classify_failure(terms: set[str]) -> str | None:
+    """Ask Jev about fixed diagnostic labels only with separate operator consent."""
+    labels = sorted(KERNEL_TERMS.intersection(terms))
+    enabled = os.environ.get("ENMESH_TYPESAFE_FAILURE_CLASSIFIER", "").strip().lower()
+    token = os.environ.get("TYPESAFE_API_KEY", "").strip()
+    if not labels or enabled not in ("1", "true", "yes") or not token:
+        return None
+    status = gate_status()
+    payload = {
+        "model": status["model"],
+        "state": {"terms": labels},
+        "questions": {"failure": {
+            "type": "choice",
+            "instructions": "Which SolidCraft failure do the unordered terms indicate? Choose unknown if ambiguous.",
+            "criteria": {
+                "connectivity": "The operation left separate bodies, an open shell, or an empty solid.",
+                "sketch": "A contour, wire, or sketch constraint is invalid.",
+                "edge": "A fillet or chamfer failed on an edge.",
+                "script": "An argument or reference is invalid.",
+                "unknown": "The cause is unclear or belongs to another category.",
+            },
+        }},
+    }
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+    logging.getLogger(__name__).info("TypeSafe CAD classification request: %s", json.dumps(payload))
+    data = _post(status["base_url"], payload, headers, 5.0)
+    answers = data.get("answers")
+    if not isinstance(answers, dict):
+        raise TypeSafeGateError("TypeSafe returned invalid answers.")
+    choice, probability = _read_choice(answers, "failure", tuple(FAILURE_CATEGORIES))
+    return FAILURE_CATEGORIES[choice] if probability >= REPAIR_CHOICE_MIN_PROB else None
+
+
+def _post(base_url: str, payload: dict[str, Any], headers: dict[str, str], timeout: float) -> dict[str, Any]:
+    endpoint = f"{base_url}/v1/systemone"
     req = request.Request(
         endpoint,
         data=json.dumps(payload, allow_nan=False).encode("utf-8"),
@@ -280,17 +342,12 @@ def screen_candidate(
             raise TypeSafeGateError("TypeSafe rejected the request (429). Check the rate limit.") from None
         raise TypeSafeGateError(f"TypeSafe rejected the request (HTTP {exc.code}).") from None
     except TimeoutError:
-        raise TypeSafeGateError("TypeSafe visual gate timed out.") from None
-    except OSError:
-        raise TypeSafeGateError("TypeSafe visual gate could not reach api.typesafe.ai.") from None
+        raise TypeSafeGateError("TypeSafe request timed out.") from None
+    except (OSError, HTTPException):
+        raise TypeSafeGateError("TypeSafe could not reach the configured service.") from None
     except (ValueError, TypeError):
         raise TypeSafeGateError("TypeSafe returned an unreadable response.") from None
 
     if not isinstance(data, dict):
         raise TypeSafeGateError("TypeSafe returned an invalid response body.")
-    decision = evaluate_visual_gate_answers(data.get("answers"), has_parent=bool(parent_png))
-    return {
-        **decision,
-        "model": data.get("model") or status["model"],
-        "request_payload": redacted_payload,
-    }
+    return data

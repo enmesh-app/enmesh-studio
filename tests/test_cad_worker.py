@@ -204,8 +204,10 @@ class LiveSolidCraftWorkerTests(unittest.TestCase):
                     {"command": "solid.fillet", "params": {"edges": [[20, 10, 2]], "radius": 100, "name": "BadFillet"}},
                 ]
             }
-            with self.assertRaisesRegex(CadWorkerError, "at step 2"):
+            with self.assertRaisesRegex(CadWorkerError, "at step 2") as failure:
                 LIVE_WORKER.build(json.dumps(bad_script), None, bad_out, [])
+            self.assertEqual(failure.exception.command, "solid.fillet")
+            self.assertTrue(failure.exception.error)
 
             # Multi-body unjoined model is rejected cleanly
             multi_out = root / "multi"

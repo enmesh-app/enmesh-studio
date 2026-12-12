@@ -116,6 +116,20 @@ To screen rendered previews with TypeSafe Jev before calling the frontier visual
 
 Clear passes skip the two frontier vision calls. Uncertain or failing renders escalate to the frontier reviewer.
 
+### Optional SolidCraft Error Classification
+
+Studio uses the failed command and its message to classify common errors locally. A failed measurement takes priority.
+
+To let Jev classify unfamiliar solid operations, set `TYPESAFE_API_KEY` and `ENMESH_TYPESAFE_FAILURE_CLASSIFIER=true` on the server.
+The visual gate uses a separate switch. Both features default to off.
+
+Studio sends only terms from a fixed list, such as `wire` and `contour`. It omits the command, error text, and model files.
+If no terms match, Studio skips the request.
+At the INFO level, Studio logs the request body without the authorization header.
+
+If Jev cannot classify the failure or the probability falls below 0.65, Studio keeps the original category.
+If the service fails, Studio logs a warning and continues with local repair guidance.
+
 ## Enmesh Hub Revision Sync and Docker Compose
 
 To upload reviewed revisions natively to Enmesh Hub, set these environment variables on Enmesh Studio:

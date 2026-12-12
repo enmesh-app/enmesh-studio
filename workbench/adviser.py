@@ -3,6 +3,7 @@
 import base64
 import difflib
 import json
+import logging
 import os
 import hashlib
 import math
@@ -12,7 +13,7 @@ from pathlib import Path
 from urllib import error, request
 
 from . import typesafe_gate
-from .cad_worker.solidcraft import CadWorkerError, validate_program_json
+from .cad_worker.solidcraft import CadStepError, CadWorkerError, validate_program_json
 
 DEFAULT_MODEL = "gpt-6.2-sol"
 DIMENSIONS = ("length_mm", "width_mm", "thickness_mm", "hole_diameter_mm", "hole_spacing_mm")
@@ -462,11 +463,24 @@ def _failure_category(error, report):
     if isinstance(checks, list) and any(isinstance(item, dict) and item.get("passed") is False
                                         for item in checks):
         return "measurement"
-    message = str(error).lower()
+    step = error if isinstance(error, CadStepError) else None
+    message = (step.error if step else str(error)).lower()
     if "parameterized feature" in message or "feature graph" in message:
         return "editability"
     if "expected one final solid" in message or "open, invalid, or empty" in message or "disconnected" in message:
         return "solid connectivity"
+    if "time limit" in message or "timed out" in message or re.search(r"exceeded [0-9.]+ seconds", message):
+        return "timeout"
+    if step:
+        script_errors = ("invalid command", "unknown command", "unknown parameter", "missing parameter", "forbidden")
+        if any(token in message for token in script_errors):
+            return "CAD script"
+        if step.command in ("solid.fillet", "solid.chamfer"):
+            return "fillet or chamfer"
+        if step.command.startswith(("sketch.", "constraint.")):
+            return "sketch geometry"
+        if step.command.startswith("parameters."):
+            return "CAD script"
     if "fillet" in message or "chamfer" in message or "smooth" in message:
         return "fillet or chamfer"
     if "sketch" in message or "constraint" in message or "profile" in message:
@@ -475,8 +489,15 @@ def _failure_category(error, report):
         return "CAD script"
     if "preview" in message:
         return "preview"
-    if "time limit" in message or "timed out" in message or "exceeded" in message:
-        return "timeout"
+    if step:
+        if step.command.startswith("solid.") and step.error:
+            try:
+                terms = set(re.findall(r"[a-z]+", message))
+                return typesafe_gate.classify_failure(terms) or "CAD command"
+            except typesafe_gate.TypeSafeGateError as exc:
+                # An optional hint must never replace the original build failure.
+                logging.getLogger(__name__).warning("TypeSafe CAD classification failed: %s", exc)
+        return "CAD command"
     if "cad build failed at step" in message:
         return "CAD command"
     return "CAD build"

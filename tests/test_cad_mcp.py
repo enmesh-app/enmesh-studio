@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from workbench.cad_worker import CadWorkerError
+from workbench.cad_worker.solidcraft import CadStepError
 from workbench.cad_worker.mcp import HostedSolidCraft
 from workbench.cad_worker.mcp_server import Handler
 from workbench.projects import CadSettings
@@ -65,6 +66,13 @@ class HostedCADTests(unittest.TestCase):
         self.assertEqual((self.root / "export.stl").read_bytes(), b"mesh")
         self.assertEqual(self.worker._request.call_args.args[0],
                          {"operation": "inspect", "parent": b64(b"model"), "parent_format": "sc"})
+
+    def test_hosted_build_keeps_structured_step_errors(self):
+        self.worker._request.side_effect = CadStepError("solid.fillet", "invalid radius", 2)
+        with self.assertRaises(CadStepError) as raised:
+            HostedSolidCraft().build("{}", None, self.root / "failed", [])
+        error = raised.exception
+        self.assertEqual((error.command, error.error, error.step), ("solid.fillet", "invalid radius", 2))
 
     def test_rejected_credential_keeps_previous_selection(self):
         (self.root / "token").write_text("z" * 32)
