@@ -102,9 +102,35 @@ The `maker` role includes `viewer` access, and users outside both groups cannot 
 
 ## Conversational CAD Assistant
 
-Set `OPENAI_API_KEY` in the server environment (default model `gpt-6.2-sol`, override via `OPENAI_MODEL` for OpenAI image plus structured-output models). Configure local SolidCraft or select a [hosted SolidCraft service](cad-worker.md#connect-to-a-hosted-solidcraft-service) in the browser UI. File imports need SolidCraft and run with zero LLM API keys.
+File imports and slicing work without an AI provider. For conversational design, configure [SolidCraft](cad-worker.md) and select one provider on the Studio server.
+Choose a model that accepts PNG images and returns JSON from a schema.
+Set `STUDIO_AI_PROVIDER` and the matching variables before you start Studio.
 
-The model provider receives recent chat messages, the design brief, selected modeling context, and monochrome candidate or parent renders. `.sc` and `.step` files, slicer presets, and G-code stay local. See [conversational-cad.md](conversational-cad.md) and [design-workspace.md](design-workspace.md).
+| Provider value | Model | API key | API base URL |
+| :--- | :--- | :--- | :--- |
+| `openai` (default) | `OPENAI_MODEL` defaults to `gpt-6.2-sol` | `OPENAI_API_KEY` | OpenAI Responses |
+| `ollama` | `OLLAMA_MODEL` | Optional `OLLAMA_API_KEY` | `OLLAMA_BASE_URL` defaults to `http://127.0.0.1:11434/v1` |
+| `openai-compatible` | `OPENAI_COMPATIBLE_MODEL` | Optional `OPENAI_COMPATIBLE_API_KEY` | Set `OPENAI_COMPATIBLE_BASE_URL` |
+| `openrouter` | `OPENROUTER_MODEL` | `OPENROUTER_API_KEY` | OpenRouter Chat Completions |
+| `anthropic` | `ANTHROPIC_MODEL` | `ANTHROPIC_API_KEY` | Anthropic Messages |
+| `gemini` | `GEMINI_MODEL` | `GEMINI_API_KEY` | Gemini generateContent |
+
+Use the model ID without a `models/` prefix for Gemini.
+For Ollama or a compatible server, include the API version in the base URL. Studio appends `/chat/completions`.
+Use HTTPS for remote servers. Studio also accepts HTTP on loopback. In a container, loopback points to the container itself.
+
+For example, start Ollama with a local vision model. In the terminal that starts Studio, set these variables.
+Replace `your-model-tag` with the installed model tag.
+
+```bash
+export STUDIO_AI_PROVIDER=ollama
+export OLLAMA_MODEL=your-model-tag
+```
+
+Studio uses only the selected provider and its key. It follows no redirects and never switches providers on failure.
+The provider can receive recent messages, design briefs, earlier command drafts, repair feedback, and monochrome renders.
+Studio excludes CAD files, slicer presets, and G-code from these requests.
+Jev uses separate controls below. See [conversational CAD](conversational-cad.md) for the design workflow.
 
 ### Optional TypeSafe Visual Gate
 

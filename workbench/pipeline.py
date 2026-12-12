@@ -42,7 +42,9 @@ def _digest(path: Path) -> str:
 
 def _run(command: list[str], *, env: dict[str, str] | None = None, timeout: int) -> None:
     child_env = dict(os.environ if env is None else env)
-    child_env.pop("OPENAI_API_KEY", None)
+    for key in list(child_env):
+        if key.upper().endswith("_API_KEY"):
+            child_env.pop(key)
     try:
         completed = subprocess.run(
             command,

@@ -588,7 +588,7 @@ class LocalHandler(BaseHTTPRequestHandler):
                 worker_ready = False
                 status["message"] = str(exc)
             if worker_ready and not status["configured"]:
-                status["message"] = "Provider API key needed"
+                status.setdefault("message", "Configure the assistant provider on the server.")
             status["configured"] = bool(status["configured"] and worker_ready)
             status["cad_worker_configured"] = worker_ready
             self._json(200, status)
