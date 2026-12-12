@@ -11,6 +11,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .solidcraft import CadStepError
 from . import CadWorkerError, MAX_DOCUMENT, MAX_REQUEST, SolidCraftWorker, SUPPORTED_DOCUMENT_SUFFIXES
 from .mcp import TOOLS, VERSION, token
 
@@ -150,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
                             value = _execute_local(self.server.worker, op, args)
                     except CadWorkerError as exc:
                         value = {"ok": False, "error": str(exc)[:500]}
+                        if isinstance(exc, CadStepError):
+                            value["step_error"] = {"command": exc.command, "error": exc.error, "step": exc.step}
                     reply["result"] = {"content": [{"type": "text", "text": "CAD operation finished."}],
                                        "structuredContent": value, "isError": not value["ok"]}
             else:

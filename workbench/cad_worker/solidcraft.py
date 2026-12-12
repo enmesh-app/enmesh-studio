@@ -54,6 +54,28 @@ def _sanitize_error(text: str) -> str:
     return " ".join(cleaned.split())[:400]
 
 
+class CadStepError(CadWorkerError):
+    """Keep the failed operation separate from its human-readable diagnostic."""
+
+    def __init__(self, command: str, error: str, step: int | None):
+        self.command = command
+        self.error = error
+        self.step = step
+        location = f" at step {step}" if step else ""
+        prefix = f"CAD build failed{location} ({command})"
+        super().__init__(f"{prefix}: {error}" if error else prefix)
+
+    @classmethod
+    def from_detail(cls, detail: dict[str, Any]) -> CadWorkerError:
+        command, message, step = (detail.get(key) for key in ("command", "error", "step"))
+        message = _sanitize_error(message) if isinstance(message, str) else ""
+        if not isinstance(command, str) or not COMMAND_NAME_RE.fullmatch(command):
+            return CadWorkerError(f"CAD build failed: {message}" if message else "CAD build failed")
+        if type(step) is not int or not 1 <= step <= MAX_COMMANDS:
+            step = None
+        return cls(command, message, step)
+
+
 def _clean_env() -> dict[str, str]:
     blocked = ("KEY", "SECRET", "TOKEN", "PASSWORD")
     return {
@@ -536,7 +558,7 @@ class SolidCraftWorker:
             ])
             res = self._run_cli(args, cwd=root)
             if res.returncode:
-                raise CadWorkerError(self._format_build_error(res.stdout, res.stderr))
+                raise self._build_error(res.stdout, res.stderr)
             for artifact in (out_sc, out_stl, out_step):
                 if not artifact.is_file() or not 0 < artifact.stat().st_size <= MAX_DOCUMENT:
                     raise CadWorkerError("SolidCraft worker did not produce expected model artifacts")
@@ -550,20 +572,15 @@ class SolidCraftWorker:
             return report
 
     @staticmethod
-    def _format_build_error(stdout: str, stderr: str) -> str:
+    def _build_error(stdout: str, stderr: str) -> CadWorkerError:
         try:
             payload = json.loads(stdout)
         except ValueError:
             payload = None
         if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
-            err = payload["error"]
-            step = err.get("step")
-            command = err.get("command")
-            message = _sanitize_error(str(err.get("error", "")))
-            prefix = f"CAD build failed at step {step} ({command})" if step and command else "CAD build failed"
-            return f"{prefix}: {message}" if message else prefix
+            return CadStepError.from_detail(payload["error"])
         detail = _sanitize_error((stderr or stdout).strip())
-        return f"CAD build failed: {detail}" if detail else "CAD build failed"
+        return CadWorkerError(f"CAD build failed: {detail}" if detail else "CAD build failed")
 
 
 # Preserve symbol compatibility for existing caller imports where helpful.

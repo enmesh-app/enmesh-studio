@@ -11,6 +11,7 @@ Describe a functional part in plain English or import a `.sc` or `.step` file. E
 ## Highlights
 
 - Describe parts and edits in plain English. The local SolidCraft runner executes JSON commands and exports editable `.sc`, `.step`, and `.stl` files.
+- Studio identifies common SolidCraft errors locally. You can [enable Jev for unfamiliar failures](docs/configuration.md#optional-solidcraft-error-classification).
 - Open any revision for desktop editing and sync child revisions back into the same project.
 - Pick machines, nozzles, processes, and filaments from your local OrcaSlicer preset catalog or import custom JSON presets without altering desktop slicer files.
 - Save a full review report with each slice recording source revision, preset snapshots, parsed G-code data, and SHA-256 checksums.

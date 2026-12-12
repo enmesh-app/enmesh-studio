@@ -8,6 +8,7 @@ import ssl
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .solidcraft import CadStepError
 from . import MAX_DOCUMENT, MAX_PROGRAM, MAX_REPLY, MAX_REQUEST, SUPPORTED_DOCUMENT_SUFFIXES, CadWorkerError, SolidCraftWorker
 
 VERSION = "2025-06-18"
@@ -105,6 +106,10 @@ class HostedSolidCraft(SolidCraftWorker):
         answer = result.get("structuredContent")
         if result.get("isError") or not isinstance(answer, dict) or not answer.get("ok"):
             message = answer.get("error") if isinstance(answer, dict) else None
+            if name == TOOLS["build"] and isinstance(answer, dict):
+                detail = answer.get("step_error", message)
+                if isinstance(detail, dict):
+                    raise CadStepError.from_detail(detail)
             raise CadWorkerError(str(message or "Hosted SolidCraft could not finish the CAD operation.")[:500])
         return answer
 
