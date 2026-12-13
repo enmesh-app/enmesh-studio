@@ -133,6 +133,13 @@ with sync_playwright() as playwright:
         if path == 'models/preview':
             answer = {'source_sha256': 'a' * 64, 'measurements': {'width_mm': 36, 'depth_mm': 36, 'height_mm': 24},
                       'preview': {'points': [[0,0,0],[36,0,0],[0,36,0],[0,0,24]], 'faces': [[0,1,2],[0,1,3]]}}
+            if route.request.headers.get('x-file-name') == 'assembly.sc':
+                answer['measurements'].update(bbox_mm=[36, 36, 24], volume_mm3=4000)
+                answer['bodies'] = [
+                    {'id': f'body:{index}', 'name': f'Block {index}', 'measurements': {
+                        'width_mm': 10, 'depth_mm': 10, 'height_mm': 10, 'volume_mm3': 1000,
+                        'bbox_mm': [10, 10, 10], 'bbox_min_mm': [x, 0, 0], 'bbox_max_mm': [x + 10, 10, 10],
+                    }} for index, x in enumerate([0, 20], 1)]
         if answer is None:
             route.fulfill(status=404, json={'error': 'Unavailable'})
         else:
@@ -236,7 +243,24 @@ with sync_playwright() as playwright:
     page.locator('#previewImport').click()
     page.locator('#sourceName').get_by_text('Import · cup.sc').wait_for()
     assert page.locator('#geometry svg').count() == 1
+    expect(page.locator('.preview-caption')).to_have_text('36 × 36 × 24 mm')
+    page.locator('#geometry').press('ArrowRight')
+    expect(page.locator('#viewAngle')).to_have_value('orbit')
+    page.locator('#geometry').press('Home')
+    expect(page.locator('#viewAngle')).to_have_value('iso')
     assert page.locator('#sliceRevision').is_enabled()
+    page.locator('#model').set_input_files({'name': 'assembly.sc', 'mimeType': 'application/octet-stream', 'buffer': b'assembly'})
+    page.locator('#previewImport').click()
+    expect(page.locator('#measurements')).to_contain_text('Overall Width')
+    page.locator('#prepareSlice').click()
+    expect(page.locator('#sliceRevision')).to_be_disabled()
+    page.locator('#cadSelection').select_option('body:2')
+    expect(page.locator('#geometry line.selection')).to_have_count(12)
+    expect(page.locator('.preview-caption')).to_have_text('Block 2 · 10 × 10 × 10 mm')
+    expect(page.locator('#measurements')).to_contain_text('36 mm')
+    page.locator('#cadSelection').select_option('plate')
+    expect(page.locator('#geometry line.selection')).to_have_count(0)
+    page.locator('#backToDesign').click()
     page.locator('#designHistory summary').click()
     page.locator('#projects button[data-project="plate"]').click()
     page.locator('#message').fill('Add an angled foot')

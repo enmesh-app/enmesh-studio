@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from workbench.visual_views import RenderBudgetExceeded, _triangles
+from workbench.visual_views import RenderBudgetExceeded, _triangles, studio_preview
 
 from .measurements import check_dimensions
 
@@ -420,6 +420,14 @@ class SolidCraftWorker:
             direct = _triangles_to_preview(triangles)
             if direct is not None:
                 return direct
+
+        def with_detail(preview: dict) -> dict:
+            if triangles is not None:
+                detail = studio_preview(triangles, bbox_min, bbox_max)
+                if detail:
+                    preview["home_png"] = detail
+            return preview
+
         diag = max(math.dist(bbox_min, bbox_max), 1.0)
         for index, factor in enumerate((0.015, 0.04, 0.09)):
             chord = round(max(diag * factor, 0.4), 3)
@@ -435,10 +443,10 @@ class SolidCraftWorker:
                     continue
                 candidate = _triangles_to_preview(coarse_tris)
                 if candidate is not None:
-                    return candidate
+                    return with_detail(candidate)
         if triangles is None:
             triangles = _parse_stl_triangles(stl_bytes)
-        return _decimate_preview(triangles, bbox_min, bbox_max)
+        return with_detail(_decimate_preview(triangles, bbox_min, bbox_max))
 
     def _build_report(self, doc_path: Path, stl_path: Path, checks: list[dict], temp_dir: Path,
                       *, selection: str | None = None, inspect_only: bool = False) -> dict[str, Any]:

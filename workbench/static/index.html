@@ -52,19 +52,25 @@
     @keyframes preview-spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { #previewStatus.busy::before { animation: none; } }
     .workspace-empty.has-preview-status .preview-empty { visibility: hidden; }
-    .preview-top { position: relative; aspect-ratio: 2.05; min-height: 350px; background: #e7edf2; overflow: hidden; display: grid; align-items: center; }
-    .preview-top::before { content: ""; position: absolute; inset: -50%; background-image: linear-gradient(30deg, transparent 49.5%, #cfdae4 50%, transparent 50.5%), linear-gradient(150deg, transparent 49.5%, #cfdae4 50%, transparent 50.5%); background-size: 50px 50px; opacity: .5; pointer-events: none; }
-    .view-toolbar { position: absolute; z-index: 1; top: 14px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-    .view-toolbar strong { font-size: 12px; font-weight: 500; color: #536477; }
-    .view-toolbar strong::before { content: ""; display: inline-block; width: 6px; height: 6px; background: #2953ac; border-radius: 50%; margin-right: 7px; vertical-align: middle; }
-    #geometry { position: relative; width: 100%; z-index: 0; }
-    .preview { width: min(92%, 670px); max-height: 520px; display: block; margin: auto; filter: drop-shadow(0 14px 18px #5165792a); }
-    .visual-review { width: min(96%, 900px); max-height: 520px; display: block; margin: auto; object-fit: contain; }
-    .preview text { fill: #314860; font: 13px "Instrument Sans", sans-serif; }
-    .preview .dimension { stroke: #5d768f; stroke-width: 1.5; }
-    .preview .part { fill: #bc8b47; stroke: #926e38; stroke-width: 1.2; }
-    .preview .hole { fill: #e7edf2; stroke: #926e38; stroke-width: 1.2; }
-    .preview .center { stroke: #6e7d8a; stroke-width: 1; stroke-dasharray: 4 4; }
+    .preview-top { position: relative; width: 100%; min-width: 0; aspect-ratio: 2.05; min-height: 360px; background: #0e1014; color: #edf0f5; overflow: hidden; display: grid; align-items: stretch; }
+    .preview-top::before { content: ""; position: absolute; inset: -50%; background-image: linear-gradient(15deg, transparent 49%, #263341 50%, transparent 51%), linear-gradient(118deg, transparent 49%, #263341 50%, transparent 51%); background-size: 56px 30px; opacity: .55; pointer-events: none; }
+    .preview-top .muted, .preview-top .finding { color: #c6d6e3; padding: 24px; background: #14171f; }
+    .view-toolbar { position: absolute; z-index: 1; top: 12px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .view-toolbar strong { font-size: 12px; font-weight: 600; color: #edf0f5; }
+    .view-toolbar strong::before { content: ""; display: inline-block; width: 7px; height: 7px; background: #38bdf8; border-radius: 50%; margin-right: 7px; }
+    .view-toolbar select { color-scheme: dark; color: #edf0f5; background: #151922; border-color: #384451; }
+    .view-toolbar .select-wrap::after { border-color: #bae6fd; }
+    #geometry { position: relative; width: 100%; z-index: 0; display: grid; place-items: center; padding: 50px 0 34px; min-width: 0; }
+    #geometry[tabindex] { cursor: grab; touch-action: pan-y; }
+    #geometry:focus-visible { outline: 2px solid #38bdf8; outline-offset: -3px; }
+    .preview, .visual-review { position: absolute; top: 52px; height: calc(100% - 84px); width: 100%; display: block; object-fit: contain; filter: drop-shadow(0 12px 9px #0008); }
+    .preview[hidden] { display: none; }
+    .preview-caption { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); padding: 5px 9px; border-radius: 5px; border: 1px solid #635538; background: #11161e; color: #fde68a; font: 12px ui-monospace,monospace; width: max-content; max-width: 96%; overflow-wrap: anywhere; }
+    .preview text { fill: #edf0f5; font: 14px ui-monospace,monospace; }
+    .preview .dimension { stroke: #8cd8cd; stroke-width: 1.2; }
+    .preview .part { fill: #14b8a6; stroke: #5eead4; stroke-width: 1.2; }
+    .preview .hole { fill: #0e1014; stroke: #5eead4; stroke-width: 1.2; }
+    .preview .center { stroke: #9aa5b8; stroke-width: 1; stroke-dasharray: 4 4; }
     .preview-empty { min-height: 350px; display: grid; place-items: center; text-align: center; padding: 45px; }
     .preview-footer { border-top: 1px solid #d5dde8; min-height: 76px; padding: 12px 20px; background: #fcfdff; }
     .measurement-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
@@ -130,7 +136,7 @@
       .preview-card { grid-column: 1; grid-row: 1; }
       .design-grid > .source-tabs { grid-column: 1; grid-row: 2; border-left: 0; border-top: 1px solid #d5dde8; padding: 12px 16px 0; }
       #assistantCard, #importCard, #sliceSetup, #reviewCard { grid-column: 1; grid-row: 3; border-left: 0; }
-      .preview-top { min-height: 0; aspect-ratio: 1.5; }
+      .preview-top { min-height: 320px; aspect-ratio: 1.35; }
       .preview-empty { min-height: 220px; }
       .grid { grid-template-columns: 1fr; }
       .workspace-empty:not(.has-preview-status) .preview-card { display: none; }
@@ -445,14 +451,15 @@
     cadSelection.replaceChildren(new Option('Choose a body or the entire plate', ''));
     for (const body of bodies) cadSelection.add(new Option(body.name, body.id));
     cadSelection.add(new Option('Entire plate', 'plate'));
-    cadSelection.onchange = () => {
+    cadSelection.onchange = event => {
       const part = bodies.find(body => body.id === cadSelection.value);
       const size = part?.measurements || (cadSelection.value === 'plate' && source?.measurements);
       const details = document.getElementById('partSize');
       details.textContent = size
-        ? size.bbox_mm.join(' × ') + ' mm · ' + size.volume_mm3 + ' mm³'
+        ? (part ? part.name + ' · ' : 'Entire plate · ') + size.bbox_mm.join(' × ') + ' mm · ' + size.volume_mm3 + ' mm³'
         : 'The preview shows the whole assembly. Select a body to see its size.';
       if (cadSelection.value === 'plate') details.textContent += ' Studio keeps the original positions. Review spacing and bed contact.';
+      if (event) redrawPreview();
       sliceRevisionButton.disabled = !canMake || !activeSource || needsSelection() || !profileSelect.value;
     };
     cadSelection.onchange();
@@ -499,20 +506,31 @@
     orbitYaw = 0;
     redrawPreview();
   };
+  function orbit(yaw) {
+    orbitYaw = yaw;
+    if (!viewAngle.querySelector('[value="orbit"]')) viewAngle.add(new Option('Orbit', 'orbit'));
+    viewAngle.value = 'orbit';
+    redrawPreview();
+  }
+  geometryNode.onkeydown = event => {
+    if (!lastMeasurements?.preview?.points || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Home') {
+      viewAngle.value = 'iso';
+      viewAngle.onchange();
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      orbit(orbitYaw + (event.key === 'ArrowLeft' ? -1 : 1) * Math.PI / 18);
+    } else return;
+    event.preventDefault();
+  };
   let drag = null;
   geometryNode.onpointerdown = event => {
-    if (event.pointerType === 'touch' || !lastMeasurements?.preview?.points) return;
+    if (event.button !== 0 || !lastMeasurements?.preview?.points) return;
     drag = {x: event.clientX, yaw: orbitYaw};
     geometryNode.setPointerCapture(event.pointerId);
   };
   geometryNode.onpointermove = event => {
     if (!drag || Math.abs(event.clientX - drag.x) < 3) return;
-    orbitYaw = drag.yaw + (event.clientX - drag.x) / 180;
-    if (viewAngle) {
-      if (!viewAngle.querySelector('[value="orbit"]')) viewAngle.add(new Option('Orbit', 'orbit'));
-      viewAngle.value = 'orbit';
-    }
-    redrawPreview();
+    orbit(drag.yaw + (event.clientX - drag.x) / 180);
   };
   geometryNode.onpointerup = geometryNode.onpointercancel = () => { drag = null; };
   function bookmark(project, revision) {
@@ -656,7 +674,15 @@
     return element;
   }
   function preview(measurements, visualReviewUrl = null) {
+    orbitYaw = 0;
     lastMeasurements = measurements;
+    if (measurements?.preview?.faces?.length) {
+      geometryNode.tabIndex = 0;
+      geometryNode.setAttribute('role', 'group');
+      geometryNode.setAttribute('aria-label', 'Model. Left and right arrows rotate. Home resets.');
+    } else {
+      for (const key of ['tabindex', 'role', 'aria-label']) geometryNode.removeAttribute(key);
+    }
     reviewImageUrl = visualReviewUrl;
     viewAngle.querySelector('[value="review"]').hidden = !visualReviewUrl;
     viewAngle.value = visualReviewUrl ? 'review' : 'iso';
@@ -665,6 +691,32 @@
     revisionDetails.classList.add('hidden');
     revisionDetails.open = false;
     drawGeometry(measurements);
+  }
+  async function showDetail(svg, data) {
+    if (typeof data !== 'string' || data.length > 600000 || !window.createImageBitmap) return;
+    try {
+      const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+      const header = new DataView(bytes.buffer);
+      if (header.getUint32(0) !== 0x89504e47 || header.getUint32(16) !== 400 || header.getUint32(20) !== 340) return;
+      const bitmap = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
+      try {
+        if (!svg.isConnected) return;
+        const canvas = document.createElement('canvas');
+        canvas.className = 'preview';
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.setAttribute('aria-label', 'Measured CAD model');
+        canvas.setAttribute('role', 'img');
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(bitmap, 0, 0);
+        const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        for (let i = 0; i < image.data.length; i += 4) {
+          if (!image.data[i + 1]) image.data[i + 3] = 0;
+        }
+        ctx.putImageData(image, 0, 0);
+        svg.replaceWith(canvas);
+      } finally { bitmap.close(); }
+    } catch { /* Keep the measured SVG if the detailed view is unavailable. */ }
   }
   function drawGeometry(measurements) {
     geometryNode.replaceChildren();
@@ -723,19 +775,26 @@
     if (m.preview && Array.isArray(m.preview.points) && Array.isArray(m.preview.faces)) {
       const points = m.preview.points;
       const angle = viewAngle?.value || 'iso';
-      const projected = points.map(point => {
+      // Z up, eye at (8, -12, 11). Roll the camera by -0.44 radians.
+      const yaw = Math.atan2(8, 12) + orbitYaw;
+      const roll = -0.44;
+      const pitch = Math.atan2(11, Math.hypot(8, 12));
+      function project(point) {
         const [x, y, z] = point.map(Number);
         if (angle === 'top') return [x, -y, z];
         if (angle === 'front') return [x, -z, -y];
-        const rotatedX = x * Math.cos(orbitYaw) - y * Math.sin(orbitYaw);
-        const rotatedY = x * Math.sin(orbitYaw) + y * Math.cos(orbitYaw);
-        return [(rotatedX - rotatedY) * .707, (rotatedX + rotatedY) * .408 - z * .816, (rotatedX + rotatedY + z) * .577];
-      });
+        const right = x * Math.cos(yaw) + y * Math.sin(yaw);
+        const back = y * Math.cos(yaw) - x * Math.sin(yaw);
+        const up = back * Math.sin(pitch) + z * Math.cos(pitch);
+        return [right * Math.cos(roll) + up * Math.sin(roll), right * Math.sin(roll) - up * Math.cos(roll),
+                z * Math.sin(pitch) - back * Math.cos(pitch)];
+      }
+      const projected = points.map(project);
       if (!projected.length || !projected.every(point => point.every(Number.isFinite))) return;
       const xs = projected.map(point => point[0]), ys = projected.map(point => point[1]);
       const minX = Math.min(...xs), minY = Math.min(...ys);
       const spanX = Math.max(...xs) - minX, spanY = Math.max(...ys) - minY;
-      const scale = Math.min(490 / Math.max(1, spanX), 280 / Math.max(1, spanY));
+      const scale = Math.min(520 / Math.max(0.001, spanX), 338 / Math.max(0.001, spanY));
       const left = (600 - spanX * scale) / 2;
       const top = (390 - spanY * scale) / 2;
       const svg = svgElement('svg', {class: 'preview', viewBox: '0 0 600 390', role: 'img', 'aria-label': 'Measured CAD model'});
@@ -746,9 +805,13 @@
         const u = b.map((n, i) => n - a[i]), v = c.map((n, i) => n - a[i]);
         const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
         const length = Math.hypot(...normal) || 1;
-        const light = Math.abs((normal[0] * .3 + normal[1] * .5 + normal[2] * .8) / length);
+        const [nx, ny, nz] = normal.map(n => n / length);
+        const key = Math.max(0, (-4 * nx - 5 * ny + 9 * nz) / Math.sqrt(122));
+        const rim = Math.max(0, (3 * nx + 5 * ny + 4 * nz) / Math.sqrt(50));
+        const light = .25 + .58 * key + .37 * rim;
+        const fill = 'rgb(' + [38, 202, 182].map(v => Math.round(v * light)).join(' ') + ')';
         const vertices = face.map(i => `${left + (projected[i][0] - minX) * scale},${top + (projected[i][1] - minY) * scale}`).join(' ');
-        svg.append(svgElement('polygon', {points: vertices, fill: `hsl(36 48% ${39 + light * 24}%)`, stroke: 'none'}));
+        svg.append(svgElement('polygon', {points: vertices, fill, stroke: fill, 'stroke-width': 0.6}));
       }
       const seen = new Set();
       for (const face of faces.length <= 12 ? faces : []) {
@@ -761,11 +824,35 @@
         }
       }
       geometryNode.append(svg);
+      const assembly = activeSource?.bodies?.length > 1;
+      const selected = activeSource?.bodies?.find(body => body.id === cadSelection.value);
+      const lo = selected?.measurements.bbox_min_mm, hi = selected?.measurements.bbox_max_mm;
+      if (lo?.length === 3 && hi?.length === 3) {
+        const corners = Array.from({length: 8}, (_, i) => {
+          const [x, y] = project(lo.map((v, axis) => i & (1 << axis) ? hi[axis] : v));
+          return [left + (x - minX) * scale, top + (y - minY) * scale];
+        });
+        for (const [i, [x1, y1]] of corners.entries()) {
+          for (const bit of [1, 2, 4]) {
+            if (i & bit) continue;
+            const [x2, y2] = corners[i | bit];
+            svg.append(svgElement('line', {x1, y1, x2, y2, stroke: '#fbbf24', 'stroke-width': 2, class: 'selection'}));
+          }
+        }
+      }
+      if (!assembly && angle === 'iso' && m.preview.home_png) showDetail(svg, m.preview.home_png);
+      const caption = document.createElement('div');
+      caption.className = 'preview-caption';
+      const size = selected?.measurements || m;
+      caption.textContent = (selected ? selected.name + ' · ' : assembly ? 'Assembly · ' : '') +
+        [size.width_mm, size.depth_mm, size.height_mm].map(n => Number.isFinite(n) ? Number(n.toFixed(3)) : "?").join(' × ') + ' mm';
+      geometryNode.append(caption);
       const list = document.createElement('div');
       list.className = 'measurement-list';
-      line(list, 'Width', formatMm(m.width_mm));
-      line(list, 'Depth', formatMm(m.depth_mm));
-      line(list, 'Height', formatMm(m.height_mm));
+      const prefix = assembly ? 'Overall ' : '';
+      line(list, prefix + 'Width', formatMm(m.width_mm));
+      line(list, prefix + 'Depth', formatMm(m.depth_mm));
+      line(list, prefix + 'Height', formatMm(m.height_mm));
       measurementsNode.append(list);
       return;
     }
