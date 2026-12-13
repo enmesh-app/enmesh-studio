@@ -9,6 +9,16 @@
 Studio does not bundle CAD tools, slicers or stock presets.
 For [desktop file exchange](design-workspace.md#use-a-desktop-slicer), start Studio without a slicer.
 
+## Install from source
+
+On the server, install Git and Python 3.11 or later.
+Clone the repository and enter its directory.
+
+```sh
+git clone https://github.com/enmesh-app/enmesh-studio.git
+cd enmesh-studio
+```
+
 ## Server CLI and Profile Files
 
 On the Studio host, run this command from the repository root.

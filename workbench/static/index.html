@@ -222,6 +222,13 @@
     <section id="profilesSettings" class="settings-view" aria-labelledby="profilesTab">
       <div class="settings-heading"><h3>Printer profiles</h3><button type="button" id="addProfile" class="primary">Add profile</button></div>
       <p class="muted">Add profile imports OrcaSlicer presets. The server operator configures PrusaSlicer profiles. File exchange needs no local profile.</p>
+      <div id="toolSetup" class="settings-card">
+        <h3>Tools on this computer</h3>
+        <p id="toolStatus" role="status"></p>
+        <p>For local slicing, install OrcaSlicer or PrusaSlicer and restart the launcher. Use Add profile for OrcaSlicer. PrusaSlicer needs a server profile.</p>
+        <p>Without a local slicer, choose File exchange to download STL and review G-code.</p>
+        <a href="https://enmesh.app/docs/studio/configuration/#local-slicers" target="_blank" rel="noopener noreferrer">Set up a local slicer</a>
+      </div>
       <div id="savedProfiles" aria-label="Saved printer profiles"></div>
       <div class="settings-card hidden" id="profileEditor">
         <h3>Add printer profile</h3>
@@ -289,7 +296,13 @@
             <div class="view-toolbar"><strong id="modelViewLabel">Model view</strong><label class="select-wrap"><span class="sr">View angle</span><select id="viewAngle" aria-label="View angle"><option value="review" hidden>Reviewed views</option><option value="iso">Isometric</option><option value="top">Top</option><option value="front">Front</option></select></label></div>
             <div id="geometry"><div class="preview-empty muted">A preview appears after you create or import a model.</div></div>
           </div>
-          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="originalFile" class="secondary hidden">Download original</a><button id="openFit" class="secondary maker-only hidden">Fit and print review</button><button id="adaptRevision" class="secondary maker-only hidden">Adapt revision</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStl" class="secondary hidden">Download STL</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
+          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="originalFile" class="secondary hidden">Download original</a><button id="openFit" class="secondary maker-only hidden">Fit and print review</button><button id="adaptRevision" class="secondary maker-only hidden">Adapt revision</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStl" class="secondary hidden">Download STL</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="editActions" class="hidden">
+            <p class="muted">Keep your edited .sc file until Studio shows the new revision.</p>
+            <button type="button" class="secondary" id="editSave">Save revision</button>
+            <input type="file" hidden accept=".sc" id="editFile">
+            <button type="button" class="secondary" id="editRecover">Recover edit</button>
+            <button type="button" class="secondary" id="editClose">Close edit</button>
+          </div><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
         </div>
       </section>
       <section id="manualCard" class="card hidden" aria-labelledby="manualTitle">
@@ -541,13 +554,17 @@
   let desktopUrl = null;
   let checkingDesktop = false;
   let desktopEdit = null;
-  const editStorageKey = 'enmesh.desktop-edit.v1';
   function rememberDesktop(edit) {
     desktopEdit = edit;
-    try {
-      if (edit) sessionStorage.setItem(editStorageKey, JSON.stringify(edit));
-      else sessionStorage.removeItem(editStorageKey);
-    } catch (_) { /* The current tab still tracks the edit if storage is unavailable. */ }
+    showEditActions();
+  }
+  const editActions = document.getElementById('editActions');
+  const editFile = document.getElementById('editFile');
+  const editSave = document.getElementById('editSave');
+  const editClose = document.getElementById('editClose');
+  function showEditActions() {
+    editActions.classList.toggle('hidden', !desktopEdit);
+    editSave.disabled = !desktopEdit || !onEditedRevision(desktopEdit);
   }
   function onEditedRevision(edit) {
     return activeSource?.kind === 'revision' && activeSource.project === edit.project &&
@@ -573,9 +590,9 @@
       }
       if (['conflict','error','expired','closed'].includes(state.state)) {
         desktopNotice.textContent = state.message || 'Desktop edit closed.';
-        if (state.state !== 'error') rememberDesktop(null);
+        if (['closed','expired'].includes(state.state)) rememberDesktop(null);
       } else {
-        desktopNotice.textContent = state.revision_id ? 'Saved from SolidCraft Desktop.' : 'Working copy ready. Save in SolidCraft Desktop to add a revision here.';
+        desktopNotice.textContent = state.revision_id ? 'Saved from SolidCraft Desktop.' : 'Open the copy in SolidCraft. Select Save revision to return the edited file.';
       }
     } catch (error) {
       if (edit === desktopEdit && onEditedRevision(edit)) desktopNotice.textContent = error.message;
@@ -586,17 +603,25 @@
     if (!desktopUrl || !selectedRevision || !currentProject) return;
     const project = currentProject.id, base = selectedRevision.id;
     desktopContinue.classList.add('hidden');
-    const tab = window.open('about:blank', '_blank');
+    const tab = desktopUrl === 'local' ? null : window.open('about:blank', '_blank');
     if (tab) tab.opener = null;
     openDesktop.disabled = true;
     desktopNotice.textContent = 'Opening working copy…';
     try {
       const state = await request('/api/projects/' + project + '/revisions/' + base + '/desktop',
         {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
-      rememberDesktop({id:state.id,project,base,last:base});
-      if (tab && !tab.closed) {
+      const latest = state.revision_id || base;
+      rememberDesktop({id:state.id,project,base,last:latest});
+      if (latest !== base) await recoverEdit();
+      if (desktopUrl === 'local') {
+        const link = document.createElement('a');
+        link.href = '/api/projects/' + project + '/revisions/' + latest + '/model';
+        link.download = 'working-copy.sc';
+        link.click();
+        desktopNotice.textContent = 'Open the copy in SolidCraft. Select Save revision to return the edited file.';
+      } else if (tab && !tab.closed) {
         tab.location.replace(desktopUrl);
-        desktopNotice.textContent = 'Working copy ready. Save in SolidCraft Desktop to add a revision here.';
+        desktopNotice.textContent = 'Open the copy in SolidCraft. Select Save revision to return the edited file.';
       } else {
         desktopContinue.href = desktopUrl;
         desktopContinue.classList.remove('hidden');
@@ -606,6 +631,41 @@
       if (tab && !tab.closed) tab.close();
       desktopNotice.textContent = error.message;
     } finally { openDesktop.disabled = false; }
+  };
+  async function recoverEdit() {
+    const {edit} = await request('/api/desktop-sessions/active');
+    if (!edit) { rememberDesktop(null); return; }
+    const project = await request('/api/projects/' + edit.project_id);
+    sourceEpoch++;
+    clearSelectedJob();
+    renderProject(project, edit.revision_id || edit.parent_id);
+    rememberDesktop({id:edit.id,project:edit.project_id,base:edit.parent_id,last:edit.revision_id || edit.parent_id});
+    desktopNotice.textContent = edit.message || 'Edit recovered. Select Save revision to return the edited file.';
+  }
+  document.getElementById('editRecover').onclick = () => recoverEdit().catch(e => desktopNotice.textContent = e.message);
+  editSave.onclick = () => { editFile.value = ''; editFile.click(); };
+  editFile.onchange = async () => {
+    const file = editFile.files[0], edit = desktopEdit;
+    if (!file || !edit || !onEditedRevision(edit)) return;
+    if (!/\.sc$/i.test(file.name) || !file.size || file.size > 32*1024*1024) {
+      desktopNotice.textContent = 'Choose a SolidCraft .sc file up to 32 MiB.'; return;
+    }
+    editSave.disabled = editClose.disabled = true;
+    desktopNotice.textContent = 'Inspecting the solid…';
+    try {
+      const state = await request('/api/desktop-sessions/'+edit.id+'/save',
+        {method:'POST', headers:{"X-Parent":edit.last}, body:await file.arrayBuffer()});
+      if (edit === desktopEdit) { desktopNotice.textContent = state.message; await checkDesktop(); }
+    } catch (error) { desktopNotice.textContent = error.message + ' Select Recover edit before you retry.'; }
+    finally { editClose.disabled = false; showEditActions(); }
+  };
+  editClose.onclick = async () => {
+    const edit = desktopEdit;
+    if (!edit) return;
+    try {
+      await request('/api/desktop-sessions/'+edit.id+'/close', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if (edit === desktopEdit) { rememberDesktop(null); desktopNotice.textContent = 'Desktop edit closed.'; }
+    } catch (error) { desktopNotice.textContent = error.message; }
   };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDesktop(); });
   window.addEventListener('focus', checkDesktop);
@@ -1220,6 +1280,7 @@
         if (Array.isArray(names) && names.length) line(details, label, names.join(', '));
       }
     }
+    showEditActions();
     openDesktop.classList.toggle('hidden', !desktopUrl || !selectedRevision);
     desktopNotice.replaceChildren();
     desktopContinue.classList.add('hidden');
@@ -1853,6 +1914,9 @@
     const saved = document.getElementById('savedProfiles');
     saved.replaceChildren();
     const engines=settings.engines||['orca'];
+    const cadStatus = {missing:'Install SolidCraft CLI to build or export parts.',runner:'Studio can start SolidCraft through uvx. The first build can require a download.',installed:'SolidCraft CLI found.'};
+    const names = engines.map(id => id === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer');
+    document.getElementById('toolStatus').textContent = [cadStatus[settings.solidcraft], names.length ? 'Local slicers: ' + names.join(', ') : 'No local slicer found.'].filter(Boolean).join(' ');
     document.getElementById('addProfile').disabled = !engines.includes('orca');
     localProfiles=settings.profiles;
     const previous=engineSelect.value;
@@ -2055,8 +2119,12 @@
       canMake = session.role === 'maker';
       desktopUrl = canMake ? session.desktop || null : null;
       if (desktopUrl) {
+        if (desktopUrl === 'local') openDesktop.textContent = 'Open desktop copy';
         revisionDetails.append(downloadModel, downloadStep);
-        try { desktopEdit = JSON.parse(sessionStorage.getItem(editStorageKey)); } catch (_) {}
+        try {
+          const {edit} = await request('/api/desktop-sessions/active');
+          if (edit) rememberDesktop({id:edit.id, project:edit.project_id, base:edit.parent_id, last:edit.revision_id || edit.parent_id});
+        } catch (_) { /* A maker can reopen the same revision to recover. */ }
       }
       enmeshHubConfigured = session.enmesh_hub === true;
       manyfoldConfigured = session.manyfold === true;

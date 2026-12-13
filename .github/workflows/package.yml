@@ -1,0 +1,48 @@
+name: Studio packages
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pyinstaller==6.22.3
+      - run: sh packaging/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-${{ matrix.runner }}
+          path: Enmesh-Studio-*.tar.gz
+          if-no-files-found: error
+  publish:
+    if: inputs.tag != ''
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: studio-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          sha256sum Enmesh-Studio-*.tar.gz > studio-sha256.txt
+          gh release upload "$TAG" Enmesh-Studio-*.tar.gz studio-sha256.txt --repo "$GITHUB_REPOSITORY"

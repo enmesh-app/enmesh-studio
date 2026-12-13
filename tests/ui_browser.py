@@ -108,6 +108,20 @@ with sync_playwright() as playwright:
                 cad_backend[0] = route.request.post_data_json['backend']
             route.fulfill(json={'backend': cad_backend[0], 'hosted_configured': True})
             return
+        if path == 'desktop-sessions/active':
+            route.fulfill(json={'edit': None if desktop_status['state']=='open' else
+                                {**desktop_status, 'project_id':'cup', 'parent_id':'two'}})
+            return
+        if path == 'desktop-sessions/edit/save':
+            assert route.request.headers['x-parent'] == 'two'
+            assert route.request.post_data_buffer == b'changed'
+            desktop_status.update(state='saved', revision_id='edited')
+            route.fulfill(json=desktop_status)
+            return
+        if path == 'desktop-sessions/edit/close':
+            desktop_status.update(state='closed')
+            route.fulfill(json=desktop_status)
+            return
         if path == 'projects/cup/revisions/two/desktop' or path == 'desktop-sessions/edit':
             route.fulfill(json=desktop_status)
             return
@@ -537,12 +551,17 @@ with sync_playwright() as playwright:
     expect(manual.get_by_role('link', name='Continue to desktop editor')).to_have_attribute(
         'href', 'https://desktop.example')
     projects['cup']['revisions'].append({**new_rev, 'id': 'edited', 'origin': 'desktop', 'parent_id': 'two'})
-    desktop_status.update(state='saved', revision_id='edited')
+    manual.locator('#editFile').set_input_files({'name':'edit.sc','mimeType':'application/octet-stream','buffer':b'changed'})
     expect(manual.locator('#revision')).to_have_value('edited', timeout=10000)
     expect(manual.locator('#sourceName')).to_contain_text('Desktop edit')
     manual.locator('#revision').select_option('two')
     manual.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(manual.locator('#sourceName')).to_have_text('Revision 1')
+    manual.reload()
+    manual.get_by_role('button', name='Recover edit').click()
+    expect(manual.locator('#revision')).to_have_value('edited')
+    manual.get_by_role('button', name='Close edit').click()
+    expect(manual.locator('#editActions')).to_be_hidden()
     manual.close()
 
     session_role[0] = 'viewer'

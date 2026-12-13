@@ -61,6 +61,50 @@ class DesktopExchangeTests(unittest.TestCase):
         self.exchange = DesktopExchange(self.projects, self.directory)
         self.addCleanup(self.exchange.close)
 
+    def test_helper_recovers_after_lost_reply_and_closes_for_one_owner(self):
+        parent = self.projects.parent
+        identifier = self.exchange.open("project", parent, "maker")["id"]
+        self.assertIsNone(self.exchange.active("other"))
+        with self.assertRaises(FileNotFoundError):
+            self.exchange.submit(identifier, "other", parent, b"private")
+        with self.assertRaises(FileNotFoundError):
+            self.exchange.finish(identifier, "other")
+        self.exchange.submit(identifier, "maker", parent, b"first")
+        self.exchange.close()
+        resumed = DesktopExchange(self.projects, self.directory)
+        self.addCleanup(resumed.close)
+        state = resumed.active("maker")
+        self.assertEqual(state["revision_id"], self.projects.head)
+        self.assertEqual(resumed.submit(identifier, "maker", parent, b"first"), state)
+        with self.assertRaises(ProjectBusyError):
+            resumed.submit(identifier, "maker", parent, b"stale")
+        self.assertEqual(len(self.projects.calls), 1)
+        self.assertEqual(resumed.finish(identifier, "maker")["state"], "closed")
+        self.assertIsNone(resumed.active("maker"))
+        with self.assertRaises(ProjectBusyError):
+            resumed.submit(identifier, "maker", self.projects.head, b"late")
+
+    def test_temporary_worker_error_allows_same_file_retry(self):
+        parent = self.projects.parent
+        identifier = self.exchange.open("project", parent, "maker")["id"]
+        with patch.object(self.projects, "save_desktop_revision", side_effect=RuntimeError("offline")):
+            self.assertEqual(self.exchange.submit(identifier, "maker", parent, b"edited")["state"], "error")
+        for _ in range(2):
+            self.assertEqual(self.exchange.submit(identifier, "maker", parent, b"edited")["state"], "saved")
+        self.assertEqual(len(self.projects.calls), 1)
+
+    def test_helper_recovers_a_staged_edit_after_interruption(self):
+        parent = self.projects.parent
+        identifier = self.exchange.open("project", parent, "maker")["id"]
+        self.exchange.close()
+        with patch.object(self.exchange, "_process", side_effect=OSError("interrupted")):
+            with self.assertRaises(OSError):
+                self.exchange.submit(identifier, "maker", parent, b"changed")
+        resumed = DesktopExchange(self.projects, self.directory)
+        self.addCleanup(resumed.close)
+        self.assertEqual(resumed.submit(identifier, "maker", parent, b"changed")["state"], "saved")
+        self.assertEqual(len(self.projects.calls), 1)
+
     def _save(self, session, save_id=None, source=b"edited model"):
         identifier = save_id or uuid.uuid4().hex
         incoming = self.directory / session["id"] / "incoming"
