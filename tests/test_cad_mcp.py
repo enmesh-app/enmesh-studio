@@ -1,4 +1,5 @@
 import base64
+import io
 import json
 import os
 import shutil
@@ -73,6 +74,38 @@ class HostedCADTests(unittest.TestCase):
             HostedSolidCraft().build("{}", None, self.root / "failed", [])
         error = raised.exception
         self.assertEqual((error.command, error.error, error.step), ("solid.fillet", "invalid radius", 2))
+
+    def test_assembly_and_audit_exclude_private_inputs(self):
+        parent = self.root / "part.sc"
+        parent.write_bytes(b"private model")
+        client = HostedSolidCraft()
+        output = self.root / "selected.stl"
+        report = {"bodies": [{"id": "body:1"}, {"id": "body:2"}]}
+        answer = {"ok": True, "report": report, "mesh": base64.b64encode(b"mesh").decode()}
+        self.worker._request.return_value = answer
+        with patch("sys.stderr", new_callable=io.StringIO) as audit:
+            with self.assertRaisesRegex(CadWorkerError, "Choose a body"):
+                client.export_mesh(parent, output)
+            with self.assertRaisesRegex(CadWorkerError, "confirm"):
+                client.export_mesh(parent, output, selection="body:2")
+            self.assertFalse(output.exists())
+            report["selection"] = "body:2"
+            client.export_mesh(parent, output, selection="body:2")
+            self.assertEqual(self.worker._request.call_args.args[0]["selection"], "body:2")
+            self.assertEqual(output.read_bytes(), b"mesh")
+            with self.assertRaises(CadWorkerError):
+                client._rpc("tools/call", {"name": "solidcraft_inspect_document",
+                                           "arguments": {"parent": "private model", "selection": ["body:1"]}})
+            (self.root / "token").write_text("z" * 32)
+            with self.assertRaises(CadWorkerError):
+                client.check_ready()
+        data = audit.getvalue()
+        for secret in ("a" * 32, "z" * 32, "private model", base64.b64encode(parent.read_bytes()).decode()):
+            self.assertNotIn(secret, data)
+        events = [json.loads(line) for line in data.splitlines()]
+        self.assertEqual(events[-1]["outcome"], "denied")
+        self.assertEqual(events[-2]["outcome"], "error")
+        self.assertTrue(any(e["tool"] == "solidcraft_inspect_document" and e["outcome"] == "ok" for e in events))
 
     def test_rejected_credential_keeps_previous_selection(self):
         (self.root / "token").write_text("z" * 32)

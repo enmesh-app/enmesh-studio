@@ -80,6 +80,32 @@ class WebMilestoneTests(unittest.TestCase):
                                           "X-File-Name": "../cup.sc"})
         self.assertEqual(status, 400)
 
+    def test_slice_selection_is_bound_to_preview_and_preserved_for_retry(self):
+        headers = {"Content-Type": "application/octet-stream", "X-File-Name": "plate.sc",
+                   "X-Profile-Id": "example", "X-CAD-Selection": "body:2",
+                   "X-Source-SHA256": hashlib.sha256(b"model").hexdigest()}
+        for content, selection in ((b"changed", "body:2"), (b"model", "all")):
+            status, _ = self.request("POST", "/api/jobs", body=content,
+                                     headers={**headers, "X-CAD-Selection": selection})
+            self.assertEqual(status, 400)
+
+        def export(source, mesh, *, selection):
+            self.assertEqual(selection, "body:2")
+            mesh.write_bytes(b"only lid")
+            return {"bodies": [{"id": "body:2", "name": "Lid"}]}
+
+        self.worker.export_mesh.side_effect = export
+        with patch("workbench.web.run_job", side_effect=RuntimeError("Orca unavailable")) as run:
+            status, job = self.request("POST", "/api/jobs", body=b"model", headers=headers)
+            self.assertEqual(status, 202)
+            self.wait_for_status(job["id"], "failed")
+            self.store.retry(job["id"])
+            saved = self.wait_for_status(job["id"], "failed")
+            self.assertEqual((saved["selection"], saved["selection_name"]), ("body:2", "Lid"))
+            self.worker.export_mesh.assert_called_once()
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_args.kwargs["expected_mesh_sha256"], hashlib.sha256(b"only lid").hexdigest())
+
     def test_upload_review_download_and_profile_snapshot(self):
         def fake_run(job_dir, source, profile, *, solidcraft, orca, inspected_mesh, expected_mesh_sha256):
             self.assertEqual(source.read_bytes(), b"model")
