@@ -651,13 +651,13 @@
   document.getElementById('manualTab').onclick = () => {
     if (!canMake || watchingRun) return;
     if (importedFile || !currentProject || (selectedRevision && !selectedRevision.manual)) clearActive();
-    showSliceSetup(false);
+    returnToDesign();
     chooseMode('manual');
   };
   describeTab.onclick = () => {
-    if (watchingRun || describeTab.getAttribute('aria-selected') === 'true') return;
+    if (watchingRun || (describeTab.getAttribute('aria-selected') === 'true' && !selectedJob)) return;
     if (!currentProject) clearActive();
-    showSliceSetup(false);
+    returnToDesign();
     chooseMode('describe');
   };
   importTab.onclick = () => { if (importTab.getAttribute('aria-selected') !== 'true') { clearActive(); chooseMode('import'); } };
@@ -1354,6 +1354,7 @@
     selectedJob = job.id;
     if (sliceSetup) sliceSetup.classList.add('hidden');
     messageForm.classList.add('hidden');
+    document.getElementById('manualCard').classList.add('hidden');
     if (prepareSlice) prepareSlice.classList.add('hidden');
     document.getElementById('assistantCard').classList.add('hidden');
     document.getElementById('importCard').classList.add('hidden');

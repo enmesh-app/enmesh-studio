@@ -95,14 +95,15 @@ class ManualTests(unittest.TestCase):
         self.assertEqual(self.worker.calls, 0)
 
     def test_local_build_never_calls_assistant_or_hosted_worker(self):
-        self.store._worker = None
         design = example()
-        with (patch.object(self.store.cad, "selected", side_effect=AssertionError),
+        with (patch.object(self.store, "_worker", None),
+              patch.object(self.store.cad, "selected", side_effect=AssertionError),
               patch.object(self.store.cad, "worker", return_value=self.worker) as worker,
               patch.object(self.worker, "check_ready", create=True),
               patch("workbench.adviser.configure_status", side_effect=AssertionError),
               patch("workbench.adviser.run_design", side_effect=AssertionError)):
             result = self.build(design)
+        self.assertEqual(worker.call_count, 2)
         self.assertTrue(all(call.args == ("local",) for call in worker.call_args_list))
         self.assertEqual(result["state"], "ready")
         self.assertEqual(self.build(design)["id"], result["id"])
@@ -121,6 +122,7 @@ class ManualTests(unittest.TestCase):
         second = self.build(edited, "second", rid, rid)
         branch = self.build(design, "branch", rid, second["revision_id"])
         revisions = self.store.get(self.pid)["revisions"]
+        self.assertEqual(self.worker.calls, 3)
         self.assertEqual(branch["state"], "ready")
         self.assertEqual([r["parent_id"] for r in revisions], [None, rid, rid])
         self.assertEqual([r["manual"] for r in revisions], [design, edited, design])
