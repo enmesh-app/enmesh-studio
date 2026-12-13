@@ -154,10 +154,7 @@ class NativeAdviserTests(unittest.TestCase):
     @patch("workbench.adviser._provider_json", return_value={"recognition": "A fork."})
     def test_shape_reading_sees_only_the_candidate(self, provider):
         self.assertEqual(_recognize(b"sheet", 20), "A fork.")
-        content = provider.call_args.args[0]["input"][0]["content"]
-        self.assertEqual(len(content), 1)
-        self.assertEqual(content[0]["type"], "input_image")
-        self.assertNotIn("text", content[0])
+        self.assertEqual(provider.call_args.args[1], [b"sheet"])
 
     @patch("workbench.adviser._native_decision")
     def test_third_build_can_repair_its_first_visual_mismatch(self, decide):
@@ -198,13 +195,10 @@ class NativeAdviserTests(unittest.TestCase):
         context = {"request": "Raise the top", "conversation": [], "parent_brief": "Stepped block",
                    "selected_parent": {"program": "private-source"}, "profile": "private-profile"}
         _review_geometry(context, "Taller stepped block", b"new image", b"old image", 45)
-        payload = provider.call_args.args[0]
-        self.assertFalse(payload["store"])
-        content = payload["input"][0]["content"]
-        self.assertEqual([b["type"] for b in content], ["input_text", "input_text", "input_image", "input_text", "input_image"])
-        self.assertEqual(content[2]["image_url"], "data:image/png;base64,b2xkIGltYWdl")
-        self.assertEqual(content[4]["image_url"], "data:image/png;base64,bmV3IGltYWdl")
-        self.assertNotIn("private-", json.dumps(payload))
+        content = provider.call_args.args[1]
+        self.assertEqual(content[1:], ["Selected parent", b"old image", "Candidate to review", b"new image"])
+        self.assertNotIn("private-", content[0])
+        self.assertEqual(json.loads(content[0])["proposed_brief"], "Taller stepped block")
         provider.return_value = {"passed": "yes", "observation": "Looks fine."}
         with self.assertRaises(AdviserError):
             _review_geometry(context, "Brief", b"sheet", None, 45)
@@ -322,7 +316,7 @@ class NativeAdviserTests(unittest.TestCase):
         self.assertEqual(decide.call_count, 2)
 
     @patch.dict(os.environ, {"OPENAI_API_KEY": "fixture-key"})
-    @patch("workbench.adviser.request.urlopen")
+    @patch("workbench.providers._opener.open")
     def test_provider_output_limit_is_distinct_from_timeout(self, remote):
         remote.return_value = io.BytesIO(json.dumps({
             "status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"},
@@ -334,7 +328,7 @@ class NativeAdviserTests(unittest.TestCase):
             _native_decision({})
 
     @patch.dict(os.environ, {"OPENAI_API_KEY": "fixture-key", "OPENAI_MODEL": "fixture-model"})
-    @patch("workbench.adviser.request.urlopen")
+    @patch("workbench.providers._opener.open")
     def test_provider_uses_byok_and_sends_only_bounded_context(self, remote):
         action = {"kind": "question", "design_brief": "", "message": "What size?", "program": "", "checks": []}
         remote.return_value = io.BytesIO(json.dumps({"status": "completed", "output": [

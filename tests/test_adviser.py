@@ -16,7 +16,7 @@ class AdviserTests(unittest.TestCase):
             advise([], None)
 
     @patch.dict(os.environ, {"OPENAI_API_KEY": "fixture", "OPENAI_MODEL": "example"})
-    @patch("workbench.adviser.request.urlopen")
+    @patch("workbench.providers._opener.open")
     def test_only_selected_parameters_and_recent_dialogue_leave_server(self, remote):
         reply = {"kind": "question", "message": "What width?", "params": None}
         response = {"status": "completed", "output": [
@@ -35,7 +35,7 @@ class AdviserTests(unittest.TestCase):
         self.assertEqual(payload["model"], "example")
 
     @patch.dict(os.environ, {"OPENAI_API_KEY": "fixture"})
-    @patch("workbench.adviser.request.urlopen")
+    @patch("workbench.providers._opener.open")
     def test_incomplete_output_and_provider_errors(self, remote):
         remote.return_value = io.BytesIO(b'{"status":"incomplete","output":[]}')
         with self.assertRaisesRegex(AdviserError, "complete design"):
@@ -46,7 +46,7 @@ class AdviserTests(unittest.TestCase):
 
 
     @patch.dict(os.environ, {"OPENAI_API_KEY": "fixture"})
-    @patch("workbench.adviser.request.urlopen")
+    @patch("workbench.providers._opener.open")
     def test_cup_decision_keeps_dimensions_and_shape(self, remote):
         params = {"shape": "cup", "outer_diameter_mm": 36, "height_mm": 24,
                   "wall_thickness_mm": 2, "base_thickness_mm": 3}

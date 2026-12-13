@@ -1,21 +1,19 @@
 """Translate a design conversation into a bounded CAD specification."""
 
-import base64
 import difflib
 import json
 import logging
-import os
 import hashlib
 import math
 import re
 import time
 from pathlib import Path
-from urllib import error, request
 
 from . import typesafe_gate
+from .design import validate_parameters
 from .cad_worker.solidcraft import CadStepError, CadWorkerError, validate_program_json
+from .providers import AdviserError, PlanFormatError, configure_status, provider_json as _provider_json
 
-DEFAULT_MODEL = "gpt-6.2-sol"
 DIMENSIONS = ("length_mm", "width_mm", "thickness_mm", "hole_diameter_mm", "hole_spacing_mm")
 PARAMETERS = {
     "type": "object",
@@ -55,14 +53,6 @@ unchanged dimension and shape. Return kind question for missing information, uns
 other geometry, or build with the full parameter set when ready. For question and unsupported,
 return null params. Describe the proposed change in plain English. A local CAD tool builds
 and measures each revision. Never claim that you have run CAD, sliced, or printed the part."""
-
-class AdviserError(RuntimeError):
-    """An assistant request failed before a revision was created."""
-
-
-class PlanFormatError(AdviserError):
-    """The provider must generate a new, complete plan before CAD can start."""
-
 
 # This schema describes an action, not a catalog of supported parts. The worker
 # executes the returned JSON command script via solidcraft-cli.
@@ -149,54 +139,11 @@ def _parent_summary(context):
 
 
 def _native_decision(context, max_output_tokens=8000, timeout_seconds=160, views=()):
-    status = configure_status()
-    payload = {
-        "model": status["model"], "store": False, "max_output_tokens": max_output_tokens,
-        "instructions": NATIVE_INSTRUCTIONS,
-        "input": json.dumps(context, allow_nan=False),
-        "text": {"format": {"type": "json_schema", "strict": True,
-                            "name": "native_design_action", "schema": NATIVE_SCHEMA}},
-    }
-    if status["model"] == "gpt-5.4-2026-03-05":
-        payload["reasoning"] = {"effort": "low"}
-    if views:
-        content = [{"type": "input_text", "text": payload["input"]}]
-        for label, image in views:
-            content.extend([{"type": "input_text", "text": label}, _sheet_input(image)])
-        payload["input"] = [{"role": "user", "content": content}]
-    return _provider_json(payload, timeout_seconds, "CAD planner")
-
-
-def _provider_json(payload, timeout_seconds, stage):
-    if not configure_status()["configured"]:
-        raise AdviserError("Set OPENAI_API_KEY on the server to use the assistant.")
-    req = request.Request("https://api.openai.com/v1/responses", data=json.dumps(payload).encode(),
-                          headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"],
-                                   "Content-Type": "application/json"})
-    try:
-        with request.urlopen(req, timeout=timeout_seconds) as response:
-            data = json.load(response)
-        if not isinstance(data, dict):
-            raise ValueError
-        details = data.get("incomplete_details")
-        if data.get("status") == "incomplete" and isinstance(details, dict) and details.get("reason") == "max_output_tokens":
-            raise PlanFormatError(f"The {stage} reached the response length limit.")
-        if data.get("status") != "completed":
-            raise AdviserError(f"OpenAI did not complete the {stage} request.")
-        content = next(block["text"] for item in data["output"] if item["type"] == "message"
-                       for block in item["content"] if block["type"] == "output_text")
-        return json.loads(content)
-    except error.HTTPError as exc:
-        exc.close()
-        if exc.code == 429:
-            raise AdviserError("OpenAI rejected the request (429). Check the project quota and rate limit.") from None
-        raise AdviserError(f"OpenAI rejected the request (HTTP {exc.code}).") from None
-    except TimeoutError:
-        raise AdviserError(f"The {stage} timed out while waiting for OpenAI.") from None
-    except OSError:
-        raise AdviserError(f"The {stage} could not reach OpenAI.") from None
-    except (ValueError, KeyError, StopIteration, TypeError):
-        raise PlanFormatError(f"OpenAI returned an unreadable {stage} response.") from None
+    content = [json.dumps(context, allow_nan=False)]
+    for label, image in views:
+        content.extend([label, image])
+    return _provider_json(NATIVE_INSTRUCTIONS, content, name="native_design_action", schema=NATIVE_SCHEMA,
+                          limit=max_output_tokens, timeout=timeout_seconds, stage="CAD planner")
 
 
 def _brief_for_planner(context, timeout):
@@ -227,34 +174,23 @@ to build it. Do not give the maker a menu or ask them to pick."""
     schema = {"type": "object", "additionalProperties": False,
               "properties": {key: {"type": "string"} for key in ("direction", "alternative")},
               "required": ["direction", "alternative"]}
-    response = _provider_json({
-        "model": configure_status()["model"], "store": False, "max_output_tokens": 2200,
-        "instructions": guidance, "input": json.dumps(context, allow_nan=False),
-        "text": {"format": {"type": "json_schema", "name": "form_direction", "strict": True, "schema": schema}},
-    }, timeout, "design planner")
+    response = _provider_json(guidance, [json.dumps(context, allow_nan=False)], name="form_direction",
+                              schema=schema, limit=2200, timeout=timeout, stage="design planner")
     if not isinstance(response, dict) or any(not isinstance(response.get(k), str) or not response[k].strip()
                                              for k in ("direction", "alternative")):
         raise AdviserError("The design planner returned an empty brief.")
     return response["direction"][:1800], response["alternative"][:1800]
 
 
-def _sheet_input(image):
-    return {"type": "input_image", "detail": "high",
-            "image_url": "data:image/png;base64," + base64.b64encode(image).decode("ascii")}
-
-
 def _recognize(candidate, timeout):
     """Read the candidate without the request, labels, brief, or parent to avoid cueing the answer."""
     schema = {"type": "object", "additionalProperties": False,
               "properties": {"recognition": {"type": "string"}}, "required": ["recognition"]}
-    response = _provider_json({
-        "model": configure_status()["model"], "store": False, "max_output_tokens": 1800,
-        "instructions": "Identify the object from these views of one uncolored CAD model. "
-                        "Describe the silhouette, apparent construction or artistic style and any secondary subject. "
-                        "If ambiguous, state what it most resembles. Use only visible geometry.",
-        "input": [{"role": "user", "content": [_sheet_input(candidate)]}],
-        "text": {"format": {"type": "json_schema", "name": "shape_reading", "strict": True, "schema": schema}},
-    }, timeout, "shape reviewer")
+    instructions = ("Identify the object from these views of one uncolored CAD model. "
+                    "Describe the silhouette, apparent construction or artistic style and any secondary subject. "
+                    "If ambiguous, state what it most resembles. Use only visible geometry.")
+    response = _provider_json(instructions, [candidate], name="shape_reading", schema=schema,
+                              limit=1800, timeout=timeout, stage="shape reviewer")
     if not isinstance(response, dict) or not isinstance(response.get("recognition"), str) or not response["recognition"].strip():
         raise AdviserError("The shape reviewer returned an empty observation.")
     return response["recognition"][:1200]
@@ -307,24 +243,20 @@ def _review_geometry(context, brief, candidate, parent_image, timeout):
     remaining = timeout - (time.monotonic() - started)
     if remaining < 1:
         raise AdviserError("The visual review reached its time limit.")
-    content = [{"type": "input_text", "text": json.dumps({
+    content = [json.dumps({
         "request": context["request"], "conversation": context["conversation"],
         "selected_parent_brief": context.get("parent_brief"), "proposed_brief": brief,
         "independent_shape_reading": recognition,
-    }, allow_nan=False)}]
+    }, allow_nan=False)]
     for label, image in (("Selected parent", parent_image), ("Candidate to review", candidate)):
         if image:
-            content.extend([{"type": "input_text", "text": label},
-                            _sheet_input(image)])
+            content.extend([label, image])
     schema = {"type": "object", "additionalProperties": False,
               "properties": {"passed": {"type": "boolean"}, "observation": {"type": "string"},
                              "repair": {"type": "string", "enum": ["none", "local", "recompose"]}},
               "required": ["passed", "observation", "repair"]}
-    review = _provider_json({
-        "model": configure_status()["model"], "store": False, "max_output_tokens": 2200,
-        "instructions": VISUAL_INSTRUCTIONS, "input": [{"role": "user", "content": content}],
-        "text": {"format": {"type": "json_schema", "name": "visual_review", "strict": True, "schema": schema}},
-    }, remaining, "visual reviewer")
+    review = _provider_json(VISUAL_INSTRUCTIONS, content, name="visual_review", schema=schema,
+                            limit=2200, timeout=remaining, stage="visual reviewer")
     if (not isinstance(review, dict) or type(review.get("passed")) is not bool
             or review.get("repair") not in (("none",) if review["passed"] else ("local", "recompose"))
             or not isinstance(review.get("observation"), str) or not review["observation"].strip()
@@ -335,21 +267,21 @@ def _review_geometry(context, brief, candidate, parent_image, timeout):
 
 def _validate_native_action(action):
     if not isinstance(action, dict) or set(action) != {"kind", "message", "program", "checks", "design_brief"}:
-        raise PlanFormatError("OpenAI did not return a valid CAD plan.")
+        raise PlanFormatError("The provider did not return a valid CAD plan.")
     kind, message, program, checks = (action[key] for key in ("kind", "message", "program", "checks"))
     brief = action["design_brief"]
     if not isinstance(brief, str) or len(brief) > 1000 or (kind == "edit" and not brief.strip()):
         raise PlanFormatError("The planner did not provide a usable design brief.")
     if kind not in ("question", "edit") or not isinstance(message, str) or not message.strip() or len(message) > 2000:
-        raise PlanFormatError("OpenAI did not return a valid CAD plan.")
+        raise PlanFormatError("The provider did not return a valid CAD plan.")
     if not isinstance(program, str) or not isinstance(checks, list) or len(checks) > 12:
-        raise PlanFormatError("OpenAI did not return a valid CAD plan.")
+        raise PlanFormatError("The provider did not return a valid CAD plan.")
     if kind == "question":
         if program or checks:
-            raise PlanFormatError("OpenAI did not return a valid CAD plan.")
+            raise PlanFormatError("The provider did not return a valid CAD plan.")
         return action
     if not program.strip() or len(program) > 32000:
-        raise PlanFormatError("OpenAI did not return a valid CAD plan.")
+        raise PlanFormatError("The provider did not return a valid CAD plan.")
     try:
         validate_program_json(program)
     except CadWorkerError as exc:
@@ -716,43 +648,14 @@ def run_design(*, message, history, parent_model, parent_context, output, worker
     return failed("SolidCraft could not verify this design within the repair limit.")
 
 
-def configure_status():
-    return {"configured": bool(os.environ.get("OPENAI_API_KEY", "").strip()),
-            "model": os.environ.get("OPENAI_MODEL") or DEFAULT_MODEL}
-
-
 def advise(messages, revision):
-    status = configure_status()
-    if not status["configured"]:
-        raise AdviserError("Set OPENAI_API_KEY on the server to use the assistant.")
     context = {
         "selected_revision": revision["params"] if revision else None,
         "conversation": [{"role": turn["role"], "content": turn["content"][:6000]} for turn in messages[-24:]],
     }
-    payload = {
-        "model": status["model"], "store": False, "max_output_tokens": 2200,
-        "instructions": INSTRUCTIONS, "input": json.dumps(context, allow_nan=False),
-        "text": {"format": {"type": "json_schema", "strict": True, "name": "design_decision", "schema": SCHEMA}},
-    }
-    req = request.Request("https://api.openai.com/v1/responses", data=json.dumps(payload).encode(),
-                          headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"],
-                                   "Content-Type": "application/json"})
+    decision = _provider_json(INSTRUCTIONS, [json.dumps(context, allow_nan=False)], name="design_decision",
+                              schema=SCHEMA, limit=2200, timeout=45, stage="design")
     try:
-        with request.urlopen(req, timeout=45) as response:
-            data = json.load(response)
-    except error.HTTPError as exc:
-        exc.close()
-        if exc.code == 429:
-            raise AdviserError("OpenAI rejected the request (429). Check the project quota and rate limit.") from None
-        raise AdviserError(f"OpenAI rejected the request (HTTP {exc.code}).") from None
-    except (OSError, ValueError):
-        raise AdviserError("The server could not read the OpenAI response.") from None
-    try:
-        if data["status"] != "completed":
-            raise ValueError
-        content = next(block["text"] for item in data["output"] if item["type"] == "message"
-                       for block in item["content"] if block["type"] == "output_text")
-        decision = json.loads(content)
         kind, message, params = (decision[key] for key in ("kind", "message", "params"))
         if kind not in ("question", "unsupported", "build") or not isinstance(message, str) or not message.strip():
             raise ValueError
@@ -761,8 +664,9 @@ def advise(messages, revision):
                 raise ValueError
             if "hole_count" in params and params["hole_count"] == 2 and params["hole_spacing_mm"] == 0:
                 return {"kind": "question", "message": "How far apart should the hole centers be in millimeters?", "params": None}
+            params = validate_parameters(params)
         elif params is not None:
             raise ValueError
         return {"kind": kind, "message": message, "params": params}
-    except (KeyError, TypeError, StopIteration, ValueError):
-        raise AdviserError("OpenAI did not return a complete design specification or question.") from None
+    except (KeyError, TypeError, OverflowError, ValueError):
+        raise AdviserError("The provider did not return a complete design specification or question.") from None

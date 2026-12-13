@@ -53,6 +53,9 @@ python3 -m workbench \
   --port 8765
 ```
 
+Studio also supports Ollama, OpenRouter, other OpenAI-compatible servers, Anthropic, and Gemini. See [assistant configuration](docs/configuration.md#conversational-cad-assistant).
+You can import and slice models without an AI provider.
+
 If `solidcraft-cli` and `uvx` sit outside `PATH`, pass `--solidcraft /path/to/solidcraft-cli` or set `STUDIO_SOLIDCRAFT_BIN`.
 
 Open `http://127.0.0.1:8765/`, save a slicing profile under Printer profiles, and start describing or importing a part. See the [Documentation](#documentation) guides below for catalog, OIDC, desktop, and Hub steps.
