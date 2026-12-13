@@ -475,6 +475,14 @@ with sync_playwright() as playwright:
     assert float(narrow.get_by_label('width', exact=True).input_value()) > 76
     narrow.locator('#cadUndo').click()
     expect(narrow.get_by_label('width', exact=True)).to_have_value('76')
+    narrow.get_by_role('combobox', name='Corners').select_option('fillet')
+    narrow.get_by_role('button', name='Shell · open top').click()
+    expect(narrow.locator('#cadDown')).to_be_disabled()
+    narrow.locator('#cadCopy').click()
+    expect(narrow.get_by_role('combobox', name='Method', exact=True)).to_be_enabled()
+    expect(narrow.get_by_role('combobox', name='Plane', exact=True)).to_be_enabled()
+    for _ in range(3):
+        narrow.locator('#cadUndo').click()
     narrow.locator('#cadList button').nth(1).click()
     expect(narrow.locator('[data-grip=diameter]')).to_be_visible()
     assert narrow.locator('#cad').evaluate('(el) => el.scrollWidth <= el.clientWidth')

@@ -121,7 +121,12 @@ function createManualEditor(svg, save) {
     showSketch();
   }
   el('Add').onclick = () => insert(profile(el('Shape').value.toLowerCase(),{plane:current().plane}));
-  el('Copy').onclick = () => { const copy=structuredClone(current());delete copy.ref;insert(copy); };
+  function copyProfile(f) {
+    const copy=structuredClone(f);
+    for(const key of ['ref','edge','corner','wall']) delete copy[key];
+    return copy;
+  }
+  el('Copy').onclick = () => insert(copyProfile(current()));
   el('Delete').onclick = () => change(()=>{
     state.design.features.splice(state.index,1);
     state.index = Math.max(0,state.index-1);
@@ -208,12 +213,10 @@ function createManualEditor(svg, save) {
     change(()=>{
       const ref=reference(f);
       for(let n=1;n<count;n++){
-        const copy=structuredClone(f);
-        delete copy.ref;
+        const copy=copyProfile(f);
         for(const k of ['x','y','width','height','diameter','gap','depth','offset','seat','recess'])
           if(Object.hasOwn(copy,k)) copy[k]=ref+'.'+k;
         copy[el('Direction').value]+='+'+n+'*('+pitch+')';
-        delete copy.edge;delete copy.corner;delete copy.wall;
         state.design.features.push(copy);
       }
     });
@@ -223,7 +226,7 @@ function createManualEditor(svg, save) {
       if(v) f[key]=v;else delete f[key];
       init?.(v);
     },options);
-    select('Method','revolve',[['Extrude',''],['Revolve 360° · X','x'],['Revolve 360° · Y','y']]);
+    select('Method','revolve',[['Extrude',''],['Revolve 360° · X','x'],['Revolve 360° · Y','y']]).disabled=!!f.edge || 'wall' in f || 'seat' in f;
     if(!f.revolve && f.shape==='rectangle' && state.index===0 && f.plane==='XY'){
       select('Corners','edge',[['Square',''],['Fillet','fillet'],['Chamfer','chamfer']],v=>{
         if(v) f.corner??=2;else delete f.corner;
@@ -255,8 +258,9 @@ function createManualEditor(svg, save) {
       const b=button(list,title,()=>{state.index=i;render();});
       b.setAttribute('aria-pressed',String(index===i));
     });
-    el('Up').disabled=index===0;
-    el('Down').disabled=index===design.features.length-1;
+    const base=design.features[0], fixed=!!base.edge || 'wall' in base;
+    el('Up').disabled=index===0 || (fixed && index===1);
+    el('Down').disabled=index===design.features.length-1 || (fixed && index===0);
     el('Delete').disabled=design.features.length===1;
     el('Toggle').textContent=f.enabled?'Suppress':'Enable';
     el('Hardware').textContent=f.hardware?'Based on '+f.hardware+'. Review each dimension.':'';
@@ -264,7 +268,7 @@ function createManualEditor(svg, save) {
     props.replaceChildren();
     const dimension=(k,label)=>field(props,label,f[k],v=>f[k]=v);
     field(props,'Operation',f.operation,v=>{f.operation=v;if(v==='add'){delete f.seat;delete f.recess;}},[['Add','add'],['Cut','cut']]);
-    field(props,'Plane',f.plane,v=>f.plane=v,['XY','XZ','YZ'].map(p=>[p,p]));
+    field(props,'Plane',f.plane,v=>f.plane=v,['XY','XZ','YZ'].map(p=>[p,p])).disabled=!!f.edge || 'wall' in f;
     dimension('x','Center '+f.plane[0]);
     dimension('y','Center '+f.plane[1]);
     dimension('offset','Plane offset');
