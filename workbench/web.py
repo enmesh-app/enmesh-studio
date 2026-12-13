@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from .adviser import AdviserError, configure_status
 from .auth import FLOW_COOKIE, SESSION_COOKIE, SESSION_SECONDS, OIDCAuth, cookie_value, set_cookie
 from .cad_worker import SUPPORTED_DOCUMENT_SUFFIXES, CadWorkerError
+from .cad_worker.solidcraft import resolve_solidcraft_command
 from .desktop_exchange import DesktopExchange
 from .enmesh_hub import EnmeshHub, EnmeshHubError, EnmeshHubRejected
 from .manyfold import Manyfold, ManyfoldError
@@ -406,7 +407,7 @@ class JobStore:
 
 
 class LocalServer(ThreadingHTTPServer):
-    def __init__(self, address: tuple[str, int], store: JobStore, *, public_origin=None, trusted_proxy=None):
+    def __init__(self, address: tuple[str, int], store: JobStore, *, public_origin=None, trusted_proxy=None, local_edit=False):
         if public_origin or trusted_proxy or not ipaddress.ip_address(address[0]).is_loopback:
             parsed = urlsplit(public_origin or "")
             if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
@@ -454,6 +455,11 @@ class LocalServer(ThreadingHTTPServer):
                 raise ValueError("Desktop editing requires an absolute exchange directory and HTTPS desktop origin.")
             if public_origin and not (self.auth and self.desktop_subject):
                 raise ValueError("A shared deployment must enroll one OIDC subject for its desktop.")
+        if local_edit:
+            if public_origin or self.auth or desktop_dir:
+                raise ValueError("Use the local desktop helper only on a private loopback install.")
+            desktop_dir = store.data_dir / "desktop-exchange"
+            self.desktop_url = "local"
         super().__init__(address, LocalHandler)
         self.store = store
         self.preview_slot = threading.Lock()
@@ -615,6 +621,12 @@ class LocalHandler(BaseHTTPRequestHandler):
             if self.server.printbuddy is not None:
                 session["printbuddy"] = True
             self._json(200, session)
+        elif path == "/api/desktop-sessions/active":
+            owner = self._desktop_owner()
+            if owner is None:
+                self._error(403, "Desktop editing is unavailable for this account")
+                return
+            self._json(200, {"edit": self.server.desktop.active(owner)})
         elif re.fullmatch(r"/api/desktop-sessions/[0-9a-f]{32}", path):
             owner = self._desktop_owner()
             if owner is None:
@@ -631,7 +643,13 @@ class LocalHandler(BaseHTTPRequestHandler):
             if self._require_role(maker=True):
                 store = self.server.store
                 local = [key for key in ENGINES if getattr(store, key)]
-                self._json(200, {**store.profile_settings.list(), "engines": local, "external": EXTERNAL})
+                try:
+                    command = resolve_solidcraft_command(store.solidcraft)
+                    cad = "runner" if Path(command[0]).name == "uvx" else "installed"
+                except CadWorkerError:
+                    cad = "missing"
+                self._json(200, {**store.profile_settings.list(), "engines": local, "external": EXTERNAL,
+                                 "solidcraft": cad})
         elif path == "/api/settings/presets":
             if not self._require_role(maker=True):
                 return
@@ -958,6 +976,36 @@ class LocalHandler(BaseHTTPRequestHandler):
                            cookie=set_cookie(SESSION_COOKIE, "", 0))
             return
         if not self._require_role(maker=True):
+            return
+        action = re.fullmatch(r"/api/desktop-sessions/([0-9a-f]{32})/(save|close)", path)
+        if action:
+            owner = self._desktop_owner()
+            if owner is None:
+                self._error(403, "Desktop editing is unavailable for this account")
+                return
+            identifier, operation = action.groups()
+            try:
+                if operation == "close":
+                    if self._json_body():
+                        raise ValueError("Close the edit with an empty JSON object.")
+                    result = self.server.desktop.finish(identifier, owner)
+                else:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= MAX_UPLOAD_BYTES:
+                        raise ValueError("Choose a SolidCraft file up to 32 MiB.")
+                    content = self.rfile.read(size)
+                    if len(content) != size:
+                        raise ValueError("The upload stopped. Retry the same file.")
+                    result = self.server.desktop.submit(identifier, owner, self.headers.get("X-Parent", ""), content)
+                self._json(200, result)
+            except FileNotFoundError:
+                self._error(404, "Desktop edit session not found")
+            except ProjectBusyError as exc:
+                self._error(409, str(exc))
+            except ValueError as exc:
+                self._error(400, str(exc))
+            except OSError:
+                self._error(503, "Recover the edit before you retry the save.")
             return
         if re.fullmatch(r"/api/projects/[0-9a-f]{32}/revisions/[0-9a-f]{32}/desktop", path):
             owner = self._desktop_owner()

@@ -57,24 +57,19 @@ Enmesh Studio connects with SolidCraft (`solidcore`), OrcaSlicer, PrusaSlicer, M
 
 ## Quick Start
 
-Install Python 3.11 or later and `solidcraft-cli` (or `uvx solidcraft`). You can start Studio without a slicer.
+1. Download the [Studio package](https://github.com/enmesh-app/enmesh-studio/releases) for Apple silicon or Linux x86-64.
+2. Extract the archive into a private folder.
+3. Open `Enmesh-Studio` inside that folder.
+4. Keep the launcher open while you work.
+5. Open Printer profiles to see which tools Studio found.
 
-```bash
-git clone https://github.com/enmesh-app/enmesh-studio.git
-cd enmesh-studio
+The launcher opens a local browser tab and keeps your work in `~/.enmesh-studio`.
+Install SolidCraft CLI separately to build parts.
+You can review saved work and exchange files without a local slicer.
+To [return an edit](desktop/README.md), select Open desktop copy on a saved revision.
 
-# Start Enmesh Studio on loopback
-python3 -m workbench \
-  --data-dir /path/to/studio-data \
-  --port 8765
-```
-
-Studio also supports Ollama, OpenRouter, other OpenAI-compatible servers, Anthropic, and Gemini. See [assistant configuration](docs/configuration.md#conversational-cad-assistant).
-You only need a model provider for conversation.
-
-If `solidcraft-cli` and `uvx` sit outside `PATH`, pass `--solidcraft /path/to/solidcraft-cli` or set `STUDIO_SOLIDCRAFT_BIN`.
-
-Open `http://127.0.0.1:8765/`. Select Sketch and then Open workbench. Save a revision and select Prepare slice. See the [Documentation](#documentation) guides below for catalog, OIDC, desktop, and Hub steps.
+For a shared server or a source installation, see the [operator guide](docs/configuration.md).
+Only conversation needs a [model provider](docs/configuration.md#conversational-cad-assistant).
 
 ## Documentation
 
@@ -85,7 +80,7 @@ Open `http://127.0.0.1:8765/`. Select Sketch and then Open workbench. Save a rev
 | [CAD Worker and Hosted MCP](docs/cad-worker.md) | SolidCraft CLI runner setup, single-solid validation, STL ray checks, and hosted MCP mode |
 | [Conversational CAD](docs/conversational-cad.md) | Modeling assistant workflow, JSON command scripts, and revision history |
 | [Design Workspace](docs/design-workspace.md) | Browser workspace layout, previews, and revision history |
-| [Desktop Companion](desktop/README.md) | Configuring shared desktop `.sc` exchange sessions |
+| [Desktop Companion](desktop/README.md) | Open a desktop copy, save a revision and recover an edit |
 
 ## Local Development
 

@@ -12,3 +12,7 @@ __pycache__/
 jobs/
 profiles.json
 local/
+
+/build/
+/dist/
+/Enmesh-Studio-*.tar.gz

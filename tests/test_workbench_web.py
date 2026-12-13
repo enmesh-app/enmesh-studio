@@ -498,6 +498,16 @@ class WebMilestoneTests(unittest.TestCase):
         finally:
             recovered.close()
 
+    def test_setup_reports_missing_tools_without_exposing_paths(self):
+        self.store.orca = self.store.prusa = None
+        self.store.solidcraft = "/missing/private/cad"
+        code, data = self.request("GET", "/api/settings/profiles")
+        self.assertEqual(code, 200)
+        self.assertEqual(data["solidcraft"], "missing")
+        self.assertEqual(data["engines"], [])
+        self.assertIn("Other", data["external"])
+        self.assertNotIn("/missing/private", str(data))
+
     def test_desktop_sessions_require_the_enrolled_maker(self):
         project, revision, edit = "1" * 32, "2" * 32, "3" * 32
         open_url = f"/api/projects/{project}/revisions/{revision}/desktop"
@@ -515,6 +525,9 @@ class WebMilestoneTests(unittest.TestCase):
             self.assertEqual(self.request("POST", open_url, body=b"{}",
                                          headers={"Content-Type": "application/json"})[0], denied)
             self.assertEqual(self.request("GET", status_url)[0], denied)
+            self.assertEqual(self.request("GET", "/api/desktop-sessions/active")[0], denied)
+            self.assertEqual(self.request("POST", status_url+"/save", body=b"edited")[0], denied)
+            self.assertEqual(self.request("POST", status_url+"/close", body=b"{}")[0], denied)
             self.assertNotIn("desktop", self.request("GET", "/api/session")[1])
         self.server.desktop.open.assert_not_called()
         self.server.auth.role.return_value = "maker"
@@ -525,6 +538,14 @@ class WebMilestoneTests(unittest.TestCase):
         self.server.desktop.open.assert_called_once_with(project, revision, "enrolled")
         self.assertEqual(self.request("GET", status_url)[1]["state"], "open")
         self.server.desktop.status.assert_called_once_with(edit, "enrolled")
+        self.server.desktop.submit.return_value = {"state": "saved"}
+        self.server.desktop.finish.return_value = {"state": "closed"}
+        self.assertEqual(self.request("POST", status_url+"/save", body=b"edited",
+                                      headers={"X-Parent": revision})[1]["state"], "saved")
+        self.server.desktop.submit.assert_called_once_with(edit, "enrolled", revision, b"edited")
+        self.assertEqual(self.request("POST", status_url+"/close", body=b"{}",
+                                      headers={"Content-Type": "application/json"})[1]["state"], "closed")
+        self.server.desktop.finish.assert_called_once_with(edit, "enrolled")
 
     def test_proxy_requires_matching_peer_host_and_origin(self):
         self.server.public_origin = "https://studio.example"

@@ -4,9 +4,10 @@ Enmesh Studio supports local `.sc` desktop exchange sessions and integrates with
 
 ## Edit a Revision on Desktop
 
-Select any revision and click **Open in SolidCraft Desktop** to prepare a local `.sc` working copy. When the desktop companion saves a child `.sc` file into the exchange directory, Studio inspects the updated solid and commits a new revision automatically.
-
-This integration pairs one maker account with one private desktop over a shared exchange directory owned by the same user:
+For maker instructions, see [desktop editing](../desktop/README.md).
+The local launcher manages its own exchange in the private data directory.
+For a shared deployment, isolate each desktop and its exchange directory.
+A shared desktop needs one enrolled maker and OIDC authentication.
 
 | Environment Variable | Where to Set | Value |
 | :--- | :--- | :--- |
@@ -14,7 +15,12 @@ This integration pairs one maker account with one private desktop over a shared 
 | `ENMESH_DESKTOP_URL` | Enmesh Studio | HTTPS origin of browser desktop |
 | `ENMESH_DESKTOP_SUBJECT` | Enmesh Studio (with OIDC) | Enrolled maker OIDC `sub` claim |
 
-Loopback installs use local identity. Reverse-proxy installs require OIDC for desktop editing. See [desktop/README.md](../desktop/README.md) for exchange session details.
+For automatic saves, the external helper reads `source.sc` and `request.json` in each session directory.
+It writes the edited file to `incoming/<save_id>.sc` with a unique 32-character lowercase hexadecimal ID.
+Studio records the result in `acknowledgements/<save_id>.json`.
+Use the same ID for a retry.
+A helper can also close a session with `closed.json`.
+The marker must contain version 1 and the session ID in `session_id`.
 
 ## Save a Revision to Enmesh Hub
 

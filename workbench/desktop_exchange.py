@@ -246,6 +246,61 @@ class DesktopExchange:
                 self._expire(record)
             return self._public(record)
 
+    def active(self, owner: str) -> dict | None:
+        with self._lock:
+            for path in self.private.glob("*.json"):
+                if not ID.fullmatch(path.stem) or path.is_symlink():
+                    continue
+                record = self._session(path.stem)
+                if record["owner"] != owner or record["state"] in ("closed", "expired"):
+                    continue
+                if time.time() - record["created_at"] < SESSION_SECONDS:
+                    return self._public(record)
+            return None
+
+    def submit(self, identifier: str, owner: str, parent: str, content: bytes) -> dict:
+        """Stage once before validation. A retry of the same edit uses the same receipt."""
+        if not 0 < len(content) <= MAX_DOCUMENT_BYTES or not ID.fullmatch(parent):
+            raise ValueError("Select a revision and a SolidCraft file up to 32 MiB.")
+        save = hashlib.sha256(identifier.encode() + parent.encode() + content).hexdigest()[:32]
+        with self._lock:
+            state = self.status(identifier, owner)
+            if state["state"] in ("expired", "closed"):
+                raise ProjectBusyError("This edit ended. Open a revision to start another.")
+            record = self._session(identifier)
+            if record["last_save_id"] == save:
+                return state
+            if record["current_parent_id"] != parent:
+                raise ProjectBusyError("The revision changed. Recover the edit before you save.")
+            with self._shared_session(identifier) as folder:
+                incoming = os.open("incoming", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+                try:
+                    try:
+                        self._write_once(incoming, save + ".sc", content)
+                    except FileExistsError:
+                        if self._read_document(incoming, save + ".sc") != content:
+                            raise ProjectBusyError("This edit changed. Recover the edit before you save.")
+                finally:
+                    os.close(incoming)
+            self._process(record)
+            return self._public(record)
+
+    def finish(self, identifier: str, owner: str) -> dict:
+        with self._lock:
+            state = self.status(identifier, owner)
+            if state["state"] in ("expired", "closed"):
+                return state
+            record = self._session(identifier)
+            self._process(record)
+            with self._shared_session(identifier) as folder:
+                marker = json.dumps({"version": 1, "session_id": identifier}).encode()
+                try:
+                    self._write_once(folder, "closed.json", marker)
+                except FileExistsError:
+                    pass
+            self._close_if_finished(record)
+            return self._public(record)
+
     def _poll(self):
         while not self._stop.wait(0.5):
             with self._lock:
