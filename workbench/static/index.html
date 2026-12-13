@@ -610,10 +610,12 @@
     try {
       const state = await request('/api/projects/' + project + '/revisions/' + base + '/desktop',
         {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
-      rememberDesktop({id:state.id,project,base,last:base});
+      const latest = state.revision_id || base;
+      rememberDesktop({id:state.id,project,base,last:latest});
+      if (latest !== base) await recoverEdit();
       if (desktopUrl === 'local') {
         const link = document.createElement('a');
-        link.href = '/api/projects/' + project + '/revisions/' + base + '/model';
+        link.href = '/api/projects/' + project + '/revisions/' + latest + '/model';
         link.download = 'working-copy.sc';
         link.click();
         desktopNotice.textContent = 'Open the copy in SolidCraft. Select Save revision to return the edited file.';

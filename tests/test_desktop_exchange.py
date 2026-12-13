@@ -84,6 +84,15 @@ class DesktopExchangeTests(unittest.TestCase):
         with self.assertRaises(ProjectBusyError):
             resumed.submit(identifier, "maker", self.projects.head, b"late")
 
+    def test_temporary_worker_error_allows_same_file_retry(self):
+        parent = self.projects.parent
+        identifier = self.exchange.open("project", parent, "maker")["id"]
+        with patch.object(self.projects, "save_desktop_revision", side_effect=RuntimeError("offline")):
+            self.assertEqual(self.exchange.submit(identifier, "maker", parent, b"edited")["state"], "error")
+        for _ in range(2):
+            self.assertEqual(self.exchange.submit(identifier, "maker", parent, b"edited")["state"], "saved")
+        self.assertEqual(len(self.projects.calls), 1)
+
     def test_helper_recovers_a_staged_edit_after_interruption(self):
         parent = self.projects.parent
         identifier = self.exchange.open("project", parent, "maker")["id"]

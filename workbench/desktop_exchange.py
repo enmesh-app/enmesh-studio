@@ -268,7 +268,7 @@ class DesktopExchange:
             if state["state"] in ("expired", "closed"):
                 raise ProjectBusyError("This edit ended. Open a revision to start another.")
             record = self._session(identifier)
-            if record["last_save_id"] == save:
+            if record["last_save_id"] == save and record["last_ack"]["status"] == "saved":
                 return state
             if record["current_parent_id"] != parent:
                 raise ProjectBusyError("The revision changed. Recover the edit before you save.")
@@ -282,7 +282,7 @@ class DesktopExchange:
                             raise ProjectBusyError("This edit changed. Recover the edit before you save.")
                 finally:
                     os.close(incoming)
-            self._process(record)
+            self._process(record, retry=save)
             return self._public(record)
 
     def finish(self, identifier: str, owner: str) -> dict:
@@ -370,7 +370,7 @@ class DesktopExchange:
                 raise ValueError("Desktop model changed during transfer")
             return content
 
-    def _process(self, record: dict):
+    def _process(self, record: dict, *, retry: str | None = None):
         with self._shared_session(record["id"]) as session:
             incoming = os.open("incoming", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
                                dir_fd=session)
@@ -378,13 +378,13 @@ class DesktopExchange:
                 acknowledgements = os.open("acknowledgements", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
                                            dir_fd=session)
                 try:
-                    self._process_files(record, incoming, acknowledgements)
+                    self._process_files(record, incoming, acknowledgements, retry)
                 finally:
                     os.close(acknowledgements)
             finally:
                 os.close(incoming)
 
-    def _process_files(self, record: dict, incoming: int, acknowledgements: int):
+    def _process_files(self, record: dict, incoming: int, acknowledgements: int, retry: str | None):
         for name in sorted(os.listdir(incoming)):
             if not name.endswith(".sc"):
                 continue
@@ -393,8 +393,14 @@ class DesktopExchange:
                 continue
             acknowledgement = f"{save_id}.json"
             if acknowledgement in os.listdir(acknowledgements):
-                continue
-            if record.get("last_save_id") == save_id and record.get("last_ack"):
+                if retry != save_id:
+                    continue
+                previous = json.loads(self._read_document(acknowledgements, acknowledgement))
+                if previous.get("status") not in ("error", "conflict"):
+                    continue
+                os.unlink(acknowledgement, dir_fd=acknowledgements)
+            if (record.get("last_save_id") == save_id and record.get("last_ack")
+                    and (retry != save_id or record["last_ack"]["status"] == "saved")):
                 response = record["last_ack"]
             else:
                 try:

@@ -28,7 +28,14 @@ def main() -> None:
     parser.add_argument("--data-dir", type=Path, default=Path.home() / ".enmesh-studio")
     args = parser.parse_args()
     os.umask(0o077)
-    store = JobStore(args.data_dir, {}, None, installed("orca-slicer", "OrcaSlicer"),
+    orca = installed("orca-slicer", "OrcaSlicer")
+    catalog = os.getenv("STUDIO_ORCA_CATALOG_ROOT")
+    root = Path(catalog).expanduser() if catalog else None
+    if not root and orca and sys.platform == "darwin":
+        candidate = Path(orca).parent.parent / "Resources" / "profiles"
+        if candidate.is_dir():
+            root = candidate
+    store = JobStore(args.data_dir, {}, None, orca, root, os.getenv("STUDIO_ORCA_CATALOG_VERSION", ""),
                      prusa=installed("prusa-slicer", "PrusaSlicer"))
     try:
         with LocalServer(("127.0.0.1", 0), store, local_edit=True) as server:
