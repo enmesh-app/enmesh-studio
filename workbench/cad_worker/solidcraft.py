@@ -12,7 +12,7 @@ import struct
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from workbench.visual_views import RenderBudgetExceeded, _triangles, studio_preview
 
@@ -582,7 +582,8 @@ class SolidCraftWorker:
             return report
 
     def build(self, program: str, parent: Path | None, output: Path, checks: list[dict],
-              *, selection: str | None = None) -> dict[str, Any]:
+              *, selection: str | None = None,
+              inspect_results: Callable[[list], None] | None = None) -> dict[str, Any]:
         if selection not in (None, "plate"):
             raise CadWorkerError("Build the plate first. Select individual bodies during inspection.")
         parsed = validate_program_json(program)
@@ -616,6 +617,11 @@ class SolidCraftWorker:
             res = self._run_cli(args, cwd=root)
             if res.returncode:
                 raise self._build_error(res.stdout, res.stderr)
+            if inspect_results is not None:
+                results = json.loads(res.stdout)
+                if not isinstance(results, list) or len(results) != len(parsed["commands"]):
+                    raise CadWorkerError("SolidCraft did not return all feature measurements.")
+                inspect_results(results)
             for artifact in (out_sc, out_stl, out_step):
                 if not artifact.is_file() or not 0 < artifact.stat().st_size <= MAX_DOCUMENT:
                     raise CadWorkerError("SolidCraft worker did not produce expected model artifacts")

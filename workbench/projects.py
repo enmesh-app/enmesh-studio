@@ -13,6 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .manual import FeatureError, build_manual, compile_design
+
 PROJECT_ID = re.compile(r"[0-9a-f]{32}\Z")
 MAX_MESSAGE_CHARS = 4000
 RUN_ID = PROJECT_ID
@@ -200,7 +202,7 @@ class ProjectStore:
             projects.append({"id": record["id"], "created_at": record["created_at"],
                              "updated_at": record["updated_at"],
                              "revision_count": len(record["revisions"]),
-                             "preview": next((entry["content"][:120] for entry in record["messages"] if entry["role"] == "user"), "")})
+                             "preview": record.get("name") or next((entry["content"][:120] for entry in record["messages"] if entry["role"] == "user"), "")})
         return sorted(projects, key=lambda item: item["updated_at"], reverse=True)
 
     def revision(self, identifier: str, revision_id: str) -> tuple[dict, Path]:
@@ -301,7 +303,12 @@ class ProjectStore:
                     continue
             return None
 
-    def start_run(self, identifier: str, message: str, revision_id: str | None, request_id: str, *, wait: bool = False) -> dict:
+    def start_run(self, identifier: str, message: str, revision_id: str | None, request_id: str, *, wait: bool = False,
+                  manual: dict | None = None, expected_head: str | None = None) -> dict:
+        if manual is not None:
+            compile_design(manual)
+            if expected_head is not None and (not isinstance(expected_head, str) or not PROJECT_ID.fullmatch(expected_head)):
+                raise ValueError("Invalid expected head revision ID")
         if not isinstance(message, str) or not message.strip() or len(message) > MAX_MESSAGE_CHARS or "\x00" in message:
             raise ValueError("Enter a message of at most 4000 characters")
         if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128 or not re.fullmatch(r"[A-Za-z0-9_.:-]+", request_id):
@@ -319,18 +326,23 @@ class ProjectStore:
                     continue
                 existing_runs.append(existing)
                 if existing.get("request_id") == request_id:
-                    if existing.get("message_input") != message.strip() or existing.get("requested_revision_id") != revision_id:
+                    if (existing.get("message_input") != message.strip() or existing.get("requested_revision_id") != revision_id
+                            or existing.get("manual") != manual or existing.get("expected_head") != expected_head):
                         raise ProjectRequestConflictError("request_id already belongs to a different request")
                     return existing
             # Reject unavailable execution before persisting a paid or retryable request.
-            backend = self.cad.selected()
+            if manual is not None:
+                head = project["revisions"][-1]["id"] if project["revisions"] else None
+                if head != expected_head:
+                    raise ProjectRequestConflictError("A newer revision exists. Reopen the design before you save.")
+            backend = "local" if manual is not None else self.cad.selected()
             if self._worker is None:
                 from .cad_worker import CadWorkerError
                 try:
                     self.cad.worker(backend).check_ready()
                 except CadWorkerError as exc:
                     raise ProjectUnavailableError(str(exc)) from exc
-            if self._design_fn is None:
+            if manual is None and self._design_fn is None:
                 from .adviser import configure_status
                 if not configure_status()["configured"]:
                     raise ProjectUnavailableError("The assistant is not configured")
@@ -353,6 +365,8 @@ class ProjectStore:
                    "reply_to_run_id": previous["id"] if previous else None,
                    "state": "queued", "phase": "queued", "attempt": 0, "message": "Preparing design",
                    "revision_id": None, "created_at": _now(), "updated_at": _now()}
+            if manual is not None:
+                run.update(manual=manual, expected_head=expected_head, reply_to_run_id=None)
             (folder / "runs").mkdir(exist_ok=True, mode=0o700)
             _save(self._run_path(identifier, run_id), run)
             future = self._executor.submit(self._process_run, identifier, run_id)
@@ -404,58 +418,20 @@ class ProjectStore:
         temp = folder / "revisions" / f".build-{run_id}"
         try:
             temp.mkdir(mode=0o700)
-            if parent is None:
-                parent_model = None
-                parent_context = None
-            else:
-                parent_model = folder / "revisions" / parent["id"] / "model.sc"
-                if hashlib.sha256(parent_model.read_bytes()).hexdigest() != run["parent_source_sha256"]:
-                    raise ValueError("The parent revision changed before the design started")
-                prior_program = parent_model.parent / "program.json"
-                program = prior_program.read_text(encoding="utf-8") if prior_program.is_file() and not prior_program.is_symlink() else None
-                if program and hashlib.sha256(program.encode()).hexdigest() != parent.get("program_sha256"):
-                    raise ValueError("The parent design program changed")
-                parent_report = parent.get("report") if isinstance(parent.get("report"), dict) else {}
-                parent_context = ({"measurements": parent.get("measurements", {}),
-                                   "features": parent.get("features", []),
-                                   "parameters": parent_report.get("parameters", []),
-                                   "checks": parent.get("checks", []),
-                                   "source_sha256": parent["source_sha256"], "program": program}
-                                  if isinstance(parent.get("report"), dict) else None)
-            if self._design_fn is None:
-                from .adviser import run_design
-                design = run_design
-            else:
-                design = self._design_fn
             if self._worker is None:
-                worker = self.cad.worker(run.get("cad_backend", "local"))
+                worker = self.cad.worker("local" if "manual" in run else run.get("cad_backend", "local"))
             else:
                 worker = self._worker
 
-            preserved_context = {}
-            if parent is not None and isinstance(parent.get("design_brief"), str):
-                preserved_context["design_brief"] = parent["design_brief"]
-            if parent is not None and isinstance(parent.get("visual_review_sha256"), str):
-                preserved_context["visual_review_sha256"] = parent["visual_review_sha256"]
-            if preserved_context:
-                if parent_context is None:
-                    parent_context = worker.inspect(parent_model)
-                if not isinstance(parent_context, dict):
-                    raise ValueError("The parent model inspection is invalid")
-                parent_context = {**parent_context, **preserved_context}
-
-            def progress(event: dict) -> None:
+            if "manual" in run:
+                if parent:
+                    self.model_bytes(identifier, parent["id"])
                 with self._lock(identifier):
-                    current = self.run(identifier, run_id)
-                    if current["state"] not in RUN_STATES:
-                        return
-                    current.update(phase=event.get("phase", current["phase"]), attempt=event.get("attempt", current["attempt"]), updated_at=_now())
-                    if "elapsed_seconds" in event:
-                        current["elapsed_seconds"] = event["elapsed_seconds"]
-                    _save(path, current)
-
-            result = design(message=run["message_input"], history=history, parent_model=parent_model,
-                            parent_context=parent_context, output=temp, worker=worker, progress=progress)
+                    run.update(phase="building", updated_at=_now())
+                    _save(path, run)
+                result = build_manual(design=run["manual"], output=temp, worker=worker)
+            else:
+                result = self._assistant_result(identifier, run_id, run, folder, parent, history, worker, temp, path)
             if not isinstance(result, dict) or result.get("state") not in ("ready", "needs_input", "failed"):
                 raise RuntimeError("The assistant returned an invalid result")
             reply = result.get("message")
@@ -516,6 +492,8 @@ class ProjectStore:
                             "features": features, "preview": preview, "preview_sha256": preview_digest,
                             "checks": report.get("checks", []), "changed_features": changed_features,
                             "created_at": _now()}
+                if "manual" in run:
+                    revision.update(origin="manual", manual=run["manual"])
                 if step.is_file() and step.stat().st_size > 0:
                     revision["step_sha256"] = hashlib.sha256(step.read_bytes()).hexdigest()
                 if design_brief is not None:
@@ -530,8 +508,11 @@ class ProjectStore:
                 run.update(result_state=result["state"], message=reply, revision_id=revision["id"] if revision else None, updated_at=_now())
                 _save(path, run)
                 project = self.get(identifier)
-                project["messages"].extend(({"role": "user", "content": run["message_input"], "run_id": run_id},
-                                            {"role": "assistant", "content": reply, "run_id": run_id}))
+                if "manual" in run:
+                    project["name"] = run["manual"]["name"]
+                else:
+                    project["messages"].extend(({"role": "user", "content": run["message_input"], "run_id": run_id},
+                                                {"role": "assistant", "content": reply, "run_id": run_id}))
                 if revision:
                     project["revisions"].append(revision)
                 project["updated_at"] = _now()
@@ -539,16 +520,69 @@ class ProjectStore:
                 run.update(state=result["state"], result_state=result["state"], phase="complete", message=reply,
                            revision_id=revision["id"] if revision else None, updated_at=_now())
                 _save(path, run)
-        except Exception:
+        except Exception as error:
             with self._lock(identifier):
                 run = self.run(identifier, run_id)
                 message = "Enmesh could not finish this request. You can retry or edit your description."
+                if "manual" in run:
+                    message = "SolidCraft could not build one closed part. Review the sketch, depth and feature overlap."
+                if isinstance(error, FeatureError):
+                    message = str(error)
                 if run.get("parent_revision_id"):
                     message += " Your previous revision is available."
                 run.update(state="failed", phase="failed", message=message, updated_at=_now())
                 _save(path, run)
         finally:
             shutil.rmtree(temp, ignore_errors=True)
+
+    def _assistant_result(self, identifier, run_id, run, folder, parent, history, worker, temp, path):
+        if parent is None:
+            parent_model = None
+            parent_context = None
+        else:
+            parent_model = folder / "revisions" / parent["id"] / "model.sc"
+            if hashlib.sha256(parent_model.read_bytes()).hexdigest() != run["parent_source_sha256"]:
+                raise ValueError("The parent revision changed before the design started")
+            prior_program = parent_model.parent / "program.json"
+            program = prior_program.read_text(encoding="utf-8") if prior_program.is_file() and not prior_program.is_symlink() else None
+            if program and hashlib.sha256(program.encode()).hexdigest() != parent.get("program_sha256"):
+                raise ValueError("The parent design program changed")
+            parent_report = parent.get("report") if isinstance(parent.get("report"), dict) else {}
+            parent_context = ({"measurements": parent.get("measurements", {}),
+                               "features": parent.get("features", []),
+                               "parameters": parent_report.get("parameters", []),
+                               "checks": parent.get("checks", []),
+                               "source_sha256": parent["source_sha256"], "program": program}
+                              if isinstance(parent.get("report"), dict) else None)
+        if self._design_fn is None:
+            from .adviser import run_design
+            design = run_design
+        else:
+            design = self._design_fn
+        preserved_context = {}
+        if parent is not None and isinstance(parent.get("design_brief"), str):
+            preserved_context["design_brief"] = parent["design_brief"]
+        if parent is not None and isinstance(parent.get("visual_review_sha256"), str):
+            preserved_context["visual_review_sha256"] = parent["visual_review_sha256"]
+        if preserved_context:
+            if parent_context is None:
+                parent_context = worker.inspect(parent_model)
+            if not isinstance(parent_context, dict):
+                raise ValueError("The parent model inspection is invalid")
+            parent_context = {**parent_context, **preserved_context}
+
+        def progress(event: dict) -> None:
+            with self._lock(identifier):
+                current = self.run(identifier, run_id)
+                if current["state"] not in RUN_STATES:
+                    return
+                current.update(phase=event.get("phase", current["phase"]), attempt=event.get("attempt", current["attempt"]), updated_at=_now())
+                if "elapsed_seconds" in event:
+                    current["elapsed_seconds"] = event["elapsed_seconds"]
+                _save(path, current)
+
+        return design(message=run["message_input"], history=history, parent_model=parent_model,
+                        parent_context=parent_context, output=temp, worker=worker, progress=progress)
 
     def save_desktop_revision(self, project_id: str, parent_id: str, source: bytes,
                               save_id: str, *, expected_head: str) -> dict:

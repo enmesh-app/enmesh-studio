@@ -547,6 +547,10 @@ class LocalHandler(BaseHTTPRequestHandler):
         if path == "/":
             html = STATIC_HTML.read_text(encoding="utf-8").replace("__APP_NAME__", APP_NAME)
             self._response(200, html.encode(), "text/html; charset=utf-8")
+        elif path in ("/manual.js", "/manual.css", "/hardware.json"):
+            content_type = {".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
+            asset = STATIC_HTML.with_name(path[1:])
+            self._response(200, asset.read_bytes(), content_type[asset.suffix] + "; charset=utf-8")
         elif path == "/api/session":
             session = {"role": self._role(), "oidc": self.server.auth is not None}
             if self._desktop_owner() is not None:
@@ -639,10 +643,12 @@ class LocalHandler(BaseHTTPRequestHandler):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(content)
-        elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/revisions/[0-9a-f]{32}/step", path):
+        elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/revisions/[0-9a-f]{32}/(step|stl)", path):
             parts = path.split("/")
             try:
-                content = self.server.projects.step_bytes(parts[3], parts[5])
+                stl = parts[6] == "stl"
+                read = self.server.projects.mesh_bytes if stl else self.server.projects.step_bytes
+                content = read(parts[3], parts[5])
             except FileNotFoundError:
                 self._error(404, "Revision not found")
                 return
@@ -650,11 +656,11 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._error(409, str(exc))
                 return
             if content is None:
-                self._error(404, "STEP export not found")
+                self._error(404, "STL export not found" if stl else "STEP export not found")
                 return
             self.send_response(200)
-            self.send_header("Content-Type", "application/step")
-            self.send_header("Content-Disposition", f'attachment; filename="{parts[5]}.step"')
+            self.send_header("Content-Type", "model/stl" if stl else "application/step")
+            self.send_header("Content-Disposition", f'attachment; filename="{parts[5]}.{parts[6]}"')
             self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -1030,9 +1036,16 @@ class LocalHandler(BaseHTTPRequestHandler):
             identifier = path.split("/")[3]
             try:
                 request = self._json_body()
-                if set(request) != {"request_id", "message", "revision_id"}:
-                    raise ValueError("Provide request_id, message and revision_id")
-                run = self.server.projects.start_run(identifier, request["message"], request["revision_id"], request["request_id"])
+                if set(request) == {"request_id", "revision_id", "manual", "expected_head"}:
+                    if not isinstance(request["manual"], dict):
+                        raise ValueError("Provide a manual design.")
+                    run = self.server.projects.start_run(identifier, "Local design", request["revision_id"],
+                                                         request["request_id"], manual=request["manual"],
+                                                         expected_head=request["expected_head"])
+                elif set(request) == {"request_id", "message", "revision_id"}:
+                    run = self.server.projects.start_run(identifier, request["message"], request["revision_id"], request["request_id"])
+                else:
+                    raise ValueError("Provide a message or manual design with request_id and revision_id")
                 self._json(202, run)
             except FileNotFoundError:
                 self._error(404, "Project not found")

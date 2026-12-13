@@ -2,15 +2,17 @@
 
 # Enmesh Studio
 
-Turn a part description into an editable SolidCraft (`solidcore`) model, inspect it in your browser, and slice with OrcaSlicer.
+Sketch a part, edit its dimensions and prepare a slice with OrcaSlicer. The entire workflow runs locally without AI.
 
 [Website](https://enmesh.app) · [Documentation](https://enmesh.app/docs/studio/) · [Enmesh Hub](https://github.com/enmesh-app/enmesh) · [Quick Start](#quick-start).
 
-Describe a functional part in plain English or import a `.sc` or `.step` file. Edit features in the browser or desktop editor, inspect the measured shape, and generate OrcaSlicer G-code with a review report.
+Start with a blank sketch, a template or an existing SolidCraft or STEP file. The optional assistant accepts descriptions in plain English.
 
 ## Highlights
 
-- Describe parts and edits in plain English. The local SolidCraft runner executes JSON commands and exports editable `.sc`, `.step`, and `.stl` files.
+- [Draw a part](docs/design-workspace.md) on three planes. Add or cut material and save editable revisions.
+- Size a pocket from local hardware data. Print a fit test before you choose a clearance.
+- With an assistant, describe parts and edits in plain English. The local SolidCraft runner executes JSON commands and exports editable `.sc`, `.step`, and `.stl` files.
 - Studio identifies common SolidCraft errors locally. You can [enable Jev for unfamiliar failures](docs/configuration.md#optional-solidcraft-error-classification).
 - Open any revision for desktop editing and sync child revisions back into the same project.
 - Pick machines, nozzles, processes, and filaments from your local OrcaSlicer preset catalog or import custom JSON presets without altering desktop slicer files.
@@ -20,8 +22,8 @@ Describe a functional part in plain English or import a `.sc` or `.step` file. E
 
 ## How It Works
 
-1. Chat through a single-solid part with the CAD assistant, or upload a `.sc` or `.step` model.
-2. Inspect measured dimensions and renders, ask for feature edits, or open the `.sc` document for local editing.
+1. Open Sketch to create a part or import a SolidCraft or STEP file.
+2. Review dimensions and revise the sketch or open the `.sc` document for local editing.
 3. Select a saved OrcaSlicer profile in the browser and slice G-code with a snapshot of all preset files.
 4. Review the slice report, download G-code, save the revision to Enmesh Hub, or upload the slice to your library.
 
@@ -31,7 +33,7 @@ Describe a functional part in plain English or import a `.sc` or `.step` file. E
 | :---: | :--- | :--- | :--- |
 | <img src="docs/assets/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | [Enmesh Hub](https://github.com/enmesh-app/enmesh) | Self-hosted 3D parts library, archive VFS, Three.js viewer, and Integration Hub | Milestone 1 Live |
 | <img src="docs/assets/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | Enmesh Capture | Browser extension for saving models, attributions, and Patreon or Tribes packs | In Progress |
-| <img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | Enmesh Studio (this repo) | Conversational SolidCraft and OrcaSlicer workbench pushing revisions to Enmesh Hub | Active |
+| <img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | Enmesh Studio (this repo) | Local CAD workbench with optional conversation and Enmesh Hub exports | Active |
 
 Enmesh Studio connects with SolidCraft (`solidcore`), OrcaSlicer, Manyfold, and Printbuddy over CLI commands and open HTTP APIs. Enmesh is independent and is not affiliated with or endorsed by those projects.
 
@@ -43,9 +45,6 @@ Prerequisites: Python 3.11+, `solidcraft-cli` (or `uvx solidcraft`), and an inst
 git clone https://github.com/enmesh-app/enmesh-studio.git
 cd enmesh-studio
 
-# Optional: enable conversational CAD assistant
-export OPENAI_API_KEY="sk-..."
-
 # Start Enmesh Studio on loopback
 python3 -m workbench \
   --data-dir /path/to/studio-data \
@@ -54,11 +53,11 @@ python3 -m workbench \
 ```
 
 Studio also supports Ollama, OpenRouter, other OpenAI-compatible servers, Anthropic, and Gemini. See [assistant configuration](docs/configuration.md#conversational-cad-assistant).
-You can import and slice models without an AI provider.
+You only need a model provider for conversation.
 
 If `solidcraft-cli` and `uvx` sit outside `PATH`, pass `--solidcraft /path/to/solidcraft-cli` or set `STUDIO_SOLIDCRAFT_BIN`.
 
-Open `http://127.0.0.1:8765/`, save a slicing profile under Printer profiles, and start describing or importing a part. See the [Documentation](#documentation) guides below for catalog, OIDC, desktop, and Hub steps.
+Open `http://127.0.0.1:8765/`. Select Sketch and then Open workbench. Save a printer profile before you slice. See the [Documentation](#documentation) guides below for catalog, OIDC, desktop, and Hub steps.
 
 ## Documentation
 
