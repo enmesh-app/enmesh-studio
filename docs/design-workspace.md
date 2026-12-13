@@ -1,25 +1,107 @@
 # Design workspace
 
-Use the selected model as the center of the workspace. A maker can describe a part, inspect the result, ask for a change and slice the selected revision. The approved example was a guide bushing with mounting holes added in the second revision. Its shape, dimensions and messages belong to the example. Production reads these values from the project.
+You can draw a part, revise it and prepare a slice without a model provider.
+Studio always uses the local SolidCraft CLI for sketches. The hosted worker setting applies to other workflows.
+Conversation requires a separate model provider.
+Only makers can save revisions and prepare slices.
 
-## Layout
+## Build a part
 
-On desktop, center the workspace within the window. Put the design name and Prepare slice above the model. Give the model most of the width. Put its dimensions below the drawing and the current task beside it. Keep saved designs, jobs and account controls in the header. Expand history and detailed checks on request.
+1. Select Sketch and then Open workbench.
+2. Give your design a name.
+3. Choose a template and select Load template.
+4. For a custom outline, choose Blank polygon.
+5. Click each corner once in order.
+6. Set Depth to the distance that the profile extends from its plane.
+7. Select Build and save revision.
+8. Review the measurements in the model view.
 
-On phones, stack the preview, measurements and current task in that order. For an empty design, put the description field first. Keep the slice action near the design name. Reserve a separate space for each select arrow. Keep controls accessible by keyboard and touch, with visible focus and no horizontal page scrolling at 320 pixels.
+Studio joins the last corner to the first.
+You can enter the coordinates with Add vertex instead of a pointer.
+The sketch shows profiles on the selected plane at all depths.
+The model view shows the solid that SolidCraft built.
 
-## Workflow
+## Edit features
 
-1. Start a design with a blank description. Accept free text and show clarification, progress or errors from the assistant.
-2. Show the actual measured model after a successful build. Display its revision, dimensions and available checks. Offer named views for mesh previews. Preserve earlier projects and imported model previews.
-3. Use the same assistant panel for revisions. Send the selected revision as the base. Keep the last successful model visible during a build or after failure.
-4. Open slice setup for the selected source. Choose a configured profile and submit once. Show job progress, review findings and the available download. Allow a return to design.
-5. Preserve role restrictions, saved job access, downloads, reload recovery and existing import support. Opening a different source must invalidate stale results.
+A feature adds or cuts material.
+Studio applies the features in order.
+Each active feature must change the volume and leave one closed solid.
 
-## Acceptance
+- Select a feature to change its dimensions, plane or operation.
+- Use XY, XZ or YZ for the sketch plane.
+- Set the plane offset to move the start of the extrusion.
+- Click the grid to position the center of a circle or rectangle.
+- For polygons, enter the coordinates of each corner relative to the origin of the profile.
+- Use Copy for another feature with the same dimensions.
+- Use Up and Down to change the order.
+- Select Suppress to skip a feature or Enable to restore it.
 
-Test the complete description, revision and slice sequence with a desktop browser and a phone viewport. Make sure that the requested revision and profile reach the slicer. Check keyboard access, narrow layouts, failed revisions and switching sources. Inspect the rendered desktop and phone layouts. Distinguish browser fixture results from runs that invoke SolidCraft and OrcaSlicer.
+Use millimeters for all dimensions.
+A shared dimension controls each field that names it.
+For example, set `thickness` to 6 on the mounting plate.
+The plate and both holes now have a depth of 6 mm.
+Set one hole depth to `thickness-2` for a blind hole.
+Studio accepts numbers, names and a single numeric offset.
+It supports up to 32 features and 24 shared dimensions.
 
-## Execution
+Undo and Redo affect the current draft.
+Save before you reload the page or open another design.
+If a build fails, correct the draft or use Undo.
+Studio keeps the last successful revision.
 
-Use Jev to assign three independent work areas. One agent owns layout and styling, one owns client state and preview behavior, and one owns browser regression tests. The integration owner reviews the combined changes, runs the tests and records the results on the pull request.
+## Size a pocket
+
+1. Open Hardware dimensions.
+2. Choose a component.
+3. Measure your component and compare it with the reference dimensions.
+4. Enter the space on each side.
+5. Select Add pocket.
+6. Set the center, plane offset and depth for your part.
+
+Studio adds the allowance to both sides of the width and height.
+The depth starts at the listed component thickness.
+The pocket is a rectangular estimate.
+Allow room for cables, ports and mounting hardware.
+
+## Test a fit
+
+The fit test strip has four holes.
+The adjustments apply once to the full diameter.
+For an 8 mm pin, the sliding hole has a diameter of 8.15 mm.
+
+| Left to right | Change in diameter |
+| --- | ---: |
+| Press | −0.10 mm |
+| Snug | +0.05 mm |
+| Sliding | +0.15 mm |
+| Free | +0.35 mm |
+
+Print the strip with the same material and orientation as the part.
+Measure the result before you choose a fit.
+If you change the pin size, leave enough space between the holes.
+Use Diameter ± to enter your own adjustment.
+Print advice never changes a slicer profile.
+
+The [Printables article](https://www.printables.com/article/turn-gemini-into-a-master-3d-printing-parametric-c-YNYDwjZ) describes Shane Kelley’s approach.
+Studio uses 81 positive dimension sets from the [hardware catalog](https://github.com/Gaming2Gamers/Skills/blob/0383491a9beb68d120168edf14cb40493bb26bd7/skills/three-d-printer/cad_library/manifest.json).
+It omits a zero-size record.
+The [fit data](https://github.com/Gaming2Gamers/Skills/tree/0383491a9beb68d120168edf14cb40493bb26bd7/skills/three-d-printer) provides starting values.
+Measure the fit on your printer.
+
+## Reopen and slice
+
+1. Open Designs and choose a saved design.
+2. Choose a revision from the list below the model.
+3. Select Edit sketch to revise a manual design.
+4. Save a new revision and review the solid.
+5. Download the SolidCraft document, STEP file or STL mesh.
+6. To slice the selected revision, select Prepare slice.
+7. Choose a profile and select Slice revision.
+8. Review the G-code and the report.
+
+Edits to older revisions create new revisions.
+Studio preserves the original.
+Imports, desktop edits and assistant revisions have no manual sketch history.
+Use Sketch to start a separate design from those views.
+For an assembly, import the file and select a body or the entire plate.
+Preparing a slice never starts a printer.

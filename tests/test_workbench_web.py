@@ -434,6 +434,11 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertEqual(self.request("GET", runs + "/latest")[0], 401)
         self.assertEqual(self.request("GET", runs + "/latest", headers=headers), (200, None))
         self.assertEqual(self.request("POST", runs, headers=headers, body=b"{}")[0], 403)
+        manual = json.dumps({"request_id": "sketch", "revision_id": None, "expected_head": None,
+                             "manual": {"version": 1, "name": "Plate", "variables": {}, "features": []}}).encode()
+        self.assertEqual(self.request("POST", runs, headers={**headers, "Content-Type": "application/json"},
+                                      body=manual)[0], 403)
+        self.assertEqual(self.request("POST", runs, headers=maker, body=manual)[0], 400)
         with patch.dict("os.environ", {"STUDIO_SOLIDCRAFT_BIN": "/definitely/missing/solidcraft-cli"}):
             self.assertEqual(self.request("POST", runs, headers=maker,
                              body=json.dumps({"request_id": "qa", "revision_id": None, "message": "A part"}).encode())[0], 503)

@@ -1,0 +1,149 @@
+"""Deterministic CAD admission, geometry, persistence and failure recovery."""
+
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from workbench.manual import compile_design, inspect_features, FeatureError
+from workbench.projects import ProjectRequestConflictError, ProjectStore
+
+
+def example():
+    base = dict(plane="XY", x=0, y=0, offset=0, depth="height", enabled=True)
+    return {"version": 1, "name": "Test bracket", "variables": {"height": 6, "width": 44}, "features": [
+        dict(base, shape="rectangle", width="width-4", height=30, operation="add"),
+        dict(base, shape="circle", diameter=8, gap=0.15, operation="cut")]}
+
+
+class LocalWorker:
+    def __init__(self):
+        self.calls = 0
+        self.measurements = {"solid_count": 1, "closed": True, "volume_mm3": 6900}
+        self.volumes = [7200, 6900]
+
+    def build(self, program, parent, output, checks, *, inspect_results):
+        self.calls += 1
+        assert parent is None
+        rows = []
+        for volume in self.volumes:
+            rows.extend([{}, {}, {}, {}, {"volume": volume, "bodies": [{}], "skipped": []}])
+        inspect_results(rows)
+        for suffix in ("sc", "step", "stl"):
+            (output / f"model.{suffix}").write_bytes(program.encode() + suffix.encode())
+        return {"measurements": self.measurements}
+
+
+class ManualTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.worker = LocalWorker()
+        self.store = ProjectStore(Path(directory.name), worker=self.worker)
+        self.addCleanup(self.store.close)
+        self.pid = self.store.create()["id"]
+
+    def build(self, design, request="first", parent=None, head=None):
+        return self.store.start_run(self.pid, "Local design", parent, request, wait=True,
+                                    manual=design, expected_head=head)
+
+    def test_parameters_and_fit_are_deterministic(self):
+        design = example()
+        program = compile_design(design)
+        self.assertEqual(program, compile_design(json.loads(json.dumps(design))))
+        commands = json.loads(program)["commands"]
+        self.assertEqual(commands[1]["params"]["corner"], [20, 15])
+        self.assertEqual(commands[3]["params"]["distance"], 6)
+        self.assertEqual(commands[6]["params"]["radius"], 4.075)
+        self.assertEqual(commands[8]["params"]["operation"], "cut")
+        design["features"][1].update(gap=-0.1, plane="YZ", offset=-4)
+        commands = json.loads(compile_design(design))["commands"]
+        self.assertEqual(commands[6]["params"]["radius"], 3.95)
+        self.assertEqual(commands[5]["params"]["offset"], -4)
+        design["features"][1]["enabled"] = False
+        self.assertEqual(len(json.loads(compile_design(design))["commands"]), 5)
+
+    def test_polygon_is_closed_and_invalid_outlines_fail(self):
+        design = example()
+        f = design["features"][0]
+        del f["width"], f["height"]
+        f.update(shape="polygon", x=1, points=[[0, 0], ["width", 0], [10, 20]])
+        step = json.loads(compile_design(design))["commands"][1]
+        self.assertEqual(step["params"], {"points": [[1, 0], [45, 0], [11, 20]], "closed": True})
+        for points in ([], [[0, 0], [1, 1], [2, 2]], [[0, 0], [0, 0], [5, 8]],
+                       [[0, 0], [4, 4], [0, 4], [4, 0]], [[0, 0]] * 65):
+            with self.subTest(points=points), self.assertRaises(ValueError):
+                f["points"] = points
+                compile_design(design)
+
+    def test_rejects_commands_unbounded_input_and_invalid_references_before_admission(self):
+        for change in ({"width": float("nan")}, {"x": 1001}, {"depth": False}, {"depth": -2},
+                       {"width": "unknown"}, {"width": "width*height"}, {"shape": "file.export"},
+                       {"operation": "cut"}, {"command": "shell.exec"}, {"enabled": False},
+                       {"plane": []}, {"y": "width+9999"}):
+            design = example()
+            design["features"][0].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.build(design)
+        design = example()
+        design["features"] *= 17
+        with self.assertRaises(ValueError):
+            self.build(design)
+        self.assertIsNone(self.store.latest_run(self.pid))
+        self.assertEqual(self.worker.calls, 0)
+
+    def test_local_build_never_calls_assistant_or_hosted_worker(self):
+        self.store._worker = None
+        design = example()
+        with (patch.object(self.store.cad, "selected", side_effect=AssertionError),
+              patch.object(self.store.cad, "worker", return_value=self.worker) as worker,
+              patch.object(self.worker, "check_ready", create=True),
+              patch("workbench.adviser.configure_status", side_effect=AssertionError),
+              patch("workbench.adviser.run_design", side_effect=AssertionError)):
+            result = self.build(design)
+        self.assertTrue(all(call.args == ("local",) for call in worker.call_args_list))
+        self.assertEqual(result["state"], "ready")
+        self.assertEqual(self.build(design)["id"], result["id"])
+        self.assertEqual(self.worker.calls, 1)
+        rid = result["revision_id"]
+        self.assertTrue(self.store.mesh_bytes(self.pid, rid).endswith(b"stl"))
+        self.assertTrue(self.store.step_bytes(self.pid, rid).endswith(b"step"))
+        self.assertEqual(self.store.list()[0]["preview"], design["name"])
+        self.assertEqual(self.store.get(self.pid)["messages"], [])
+        edited = copy.deepcopy(design)
+        edited["variables"]["height"] = 8
+        with self.assertRaises(ProjectRequestConflictError):
+            self.build(edited)
+        with self.assertRaises(ProjectRequestConflictError):
+            self.build(edited, "stale")
+        second = self.build(edited, "second", rid, rid)
+        branch = self.build(design, "branch", rid, second["revision_id"])
+        revisions = self.store.get(self.pid)["revisions"]
+        self.assertEqual(branch["state"], "ready")
+        self.assertEqual([r["parent_id"] for r in revisions], [None, rid, rid])
+        self.assertEqual([r["manual"] for r in revisions], [design, edited, design])
+
+    def test_bad_solids_and_missed_cuts_preserve_the_previous_revision(self):
+        first = self.build(example())["revision_id"]
+        for field, value in (("closed", False), ("solid_count", 2), ("volume_mm3", 0), ("volume_mm3", float("nan"))):
+            with self.subTest(field=field), patch.dict(self.worker.measurements, {field:value}):
+                result = self.build(example(), field+str(self.worker.calls), first, first)
+                self.assertEqual(result["state"], "failed")
+        self.worker.volumes = [7200, 7200]
+        missed = self.build(example(), "missed", first, first)
+        self.assertEqual(missed["state"], "failed")
+        self.assertIn("Cut 2", missed["message"])
+        self.assertEqual(len(self.store.get(self.pid)["revisions"]), 1)
+        self.assertTrue(self.store.model_bytes(self.pid, first))
+
+    def test_probe_rejects_a_disconnected_feature(self):
+        with self.assertRaises(FeatureError):
+            inspect_features(example(), [{}]*4 + [{"volume": 3, "bodies": [{}, {}]}])
+
+    def test_local_hardware_includes_only_positive_dimensions(self):
+        path = Path(__file__).resolve().parents[1] / "workbench/static/hardware.json"
+        rows = json.loads(path.read_text())
+        self.assertEqual(len(rows), 81)
+        self.assertTrue(all(name and min(x, y, z) > 0 for name, x, y, z in rows))

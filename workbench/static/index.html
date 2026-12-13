@@ -201,6 +201,7 @@
       .settings-row { align-items: flex-start; }
     }
   </style>
+  <link rel="stylesheet" href="/manual.css">
 </head>
 <body class="access-pending">
 <a class="skip secondary" href="#main">Skip to content</a>
@@ -264,11 +265,12 @@
   </header>
   <main id="main" class="workbench workspace-empty">
     <div class="title-row">
-      <div><h1 id="workbenchTitle">New design</h1><p class="source-name" id="sourceName">Describe the part you want to make.</p></div>
+      <div><h1 id="workbenchTitle">New design</h1><p class="source-name" id="sourceName">Sketch a part, describe it with AI, or import a model.</p></div>
       <button type="button" class="primary maker-only" id="prepareSlice" disabled>Prepare slice</button>
     </div>
     <div class="design-grid">
       <div class="source-tabs" role="tablist" aria-label="Choose a model source">
+        <button type="button" class="secondary maker-only" id="manualTab" role="tab" aria-selected="false" aria-controls="manualCard">Sketch</button>
         <button type="button" class="secondary maker-only" id="describeTab" role="tab" aria-selected="true" aria-controls="assistantCard">Describe a part</button>
         <button type="button" class="secondary maker-only" id="importTab" role="tab" aria-selected="false" aria-controls="importCard">Import a model</button>
       </div>
@@ -280,8 +282,14 @@
             <div class="view-toolbar"><strong id="modelViewLabel">Model view</strong><label class="select-wrap"><span class="sr">View angle</span><select id="viewAngle" aria-label="View angle"><option value="review" hidden>Reviewed views</option><option value="iso">Isometric</option><option value="top">Top</option><option value="front">Front</option></select></label></div>
             <div id="geometry"><div class="preview-empty muted">A preview appears after you create or import a model.</div></div>
           </div>
-          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
+          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStl" class="secondary hidden">Download STL</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
         </div>
+      </section>
+      <section id="manualCard" class="card hidden" aria-labelledby="manualTitle">
+        <div class="cardhead"><h2 id="manualTitle">Parametric design</h2><span class="muted">Local CAD</span></div>
+        <p id="manualHint">Draw a profile or choose a template. Set its dimensions in millimeters and build a solid without AI.</p>
+        <button class="primary" id="openManual">Open workbench</button>
+        <p class="hint" id="manualStatus" role="status"></p>
       </section>
       <section class="card" id="assistantCard" aria-labelledby="assistantHeading">
         <div class="cardhead"><h2 id="assistantHeading">Design assistant</h2><span class="muted" id="assistantState" role="status">Checking setup…</span></div>
@@ -316,6 +324,58 @@
     </div>
   </main>
 </div>
+<dialog id="cad" aria-labelledby="cadHeading">
+  <div class="cad-bar">
+    <h2 id="cadHeading">Sketch</h2>
+    <input id="cadName" aria-label="Design name" maxlength="80">
+    <button id="cadUndo">Undo</button><button id="cadRedo">Redo</button>
+    <button id="cadClose">Close</button>
+  </div>
+  <div class="cad-grid">
+    <section>
+      <h3>Start from</h3>
+      <select aria-label="Template" id="cadTemplate">
+        <option value="blank">Blank polygon</option><option value="plate">Mounting plate</option>
+        <option value="tray">Open enclosure</option><option value="adapter">Stepped adapter</option>
+        <option value="fit">Fit test strip</option><option value="jig">Drill guide</option>
+      </select>
+      <button id="cadApply">Load template</button>
+      <h3>Features</h3>
+      <div id="cadList"></div>
+      <div class="cad-row"><select id="cadShape" aria-label="New profile"><option>Rectangle</option><option>Circle</option><option>Polygon</option></select>
+        <button id="cadAdd">Add</button></div>
+      <div class="cad-row"><button id="cadUp">Up</button><button id="cadDown">Down</button><button id="cadCopy">Copy</button></div>
+      <div class="cad-row"><button id="cadToggle">Suppress</button><button id="cadDelete">Delete</button></div>
+    </section>
+    <section class="cad-center">
+      <div class="cad-row"><span id="cadPlane"></span><label>Snap (mm) <select id="cadSnap"><option>0.1</option><option selected>1</option><option>5</option></select></label>
+        <button id="cadOut" aria-label="Zoom out">−</button><button id="cadIn" aria-label="Zoom in">+</button><button id="cadFit">Frame</button></div>
+      <svg id="cadSketch" viewBox="-250 -180 500 360" aria-label="Sketch on the selected plane"></svg>
+      <p id="cadTool"></p>
+      <details><summary>Hardware dimensions · 81 parts</summary>
+        <p>Measure your hardware before printing. These sizes omit ports, mounting holes and cable space.</p>
+        <select id="cadPart" aria-label="Hardware"></select>
+        <p id="cadSize"></p>
+        <label>Space per side (mm) <input id="cadAllowance" type="number" min="0" max="50" step="0.05" value="0.5"></label>
+        <button id="cadPocket">Add pocket</button>
+      </details>
+      <details><summary>Fit and print notes</summary>
+        <p>Print a test strip with the same material and orientation. Measure the holes before you select a fit. Plastic can creep under load.</p>
+        <p>Leave room for connectors and fasteners. For a tight fit, try small crush ribs on a sample first. Avoid stress across layer lines.</p>
+        <p>For shells, try six walls, inner/outer/inner order and a 20 mm scarf seam in OrcaSlicer. Test for leaks. Studio leaves your profile unchanged.</p>
+        <p>Source: Shane Kelley, <a href="https://github.com/Gaming2Gamers/Skills/tree/0383491a9beb68d120168edf14cb40493bb26bd7/skills/three-d-printer" target="_blank" rel="noopener noreferrer">three-d-printer</a>. Treat all dimensions as estimates.</p>
+      </details>
+    </section>
+    <section>
+      <h3>Feature dimensions · mm</h3><p id="cadHardware"></p><div id="cadFields"></div>
+      <h3>Shared dimensions</h3><div id="cadVariables"></div>
+      <div class="cad-row"><input id="cadKey" placeholder="Name" maxlength="24" aria-label="Dimension name"><button id="cadNew">Define</button></div>
+      <p>Enter a number, a name, or a name with an offset such as width-4.</p>
+    </section>
+  </div>
+  <div class="cad-bar"><span role="status" id="cadMessage"></span><a href="/auth/login" hidden id="cadLogin" target="_blank" rel="noopener">Sign in again</a><button id="cadSave">Build and save revision</button></div>
+</dialog>
+<script src="/manual.js"></script>
 <script>
 (() => {
   const jobsNode = document.getElementById('jobs');
@@ -469,11 +529,13 @@
   let watchingRun = false;
   let lastMeasurements = null;
   function showSliceSetup(open) {
+    const drawing = document.getElementById('manualTab').getAttribute('aria-selected') === 'true';
     const importing = document.getElementById('importTab').getAttribute('aria-selected') === 'true';
     if (sliceSetup) sliceSetup.classList.toggle('hidden', !open);
     if (open) document.getElementById('reviewCard').classList.add('hidden');
     if (messageForm) messageForm.classList.toggle('hidden', open || !canMake);
-    document.getElementById('assistantCard').classList.toggle('hidden', open || importing);
+    document.getElementById('assistantCard').classList.toggle('hidden', open || importing || drawing);
+    document.getElementById('manualCard').classList.toggle('hidden', open || !drawing);
     document.getElementById('importCard').classList.toggle('hidden', open || !importing);
     if (prepareSlice) {
       prepareSlice.classList.toggle('hidden', open || !activeSource || !canMake);
@@ -493,7 +555,7 @@
     document.getElementById('evidenceCard').classList.add('hidden');
     document.getElementById(activeSource?.kind === 'import' ? 'importCard' : 'assistantCard').classList.remove('hidden');
     showSliceSetup(false);
-    if (activeSource?.kind === 'revision' && canMake) document.getElementById('message').focus({preventScroll: true});
+    if (activeSource?.kind === 'revision' && canMake) document.getElementById(selectedRevision?.manual ? 'openManual' : 'message').focus({preventScroll: true});
     else prepareSlice?.focus({preventScroll: true});
   }
   if (backToDesign) backToDesign.onclick = returnToDesign;
@@ -558,12 +620,13 @@
       const status = run.state === 'interrupted' ? 'Preview interrupted.' : 'Preview failed.';
       setPreviewStatus([status, run.message].filter(Boolean).join(' '));
       const input = document.getElementById('message');
-      if (run.state === 'failed' && !input.value && run.message_input) input.value = run.message_input;
+      if (!run.manual && run.state === 'failed' && !input.value && run.message_input) input.value = run.message_input;
     }
   }
   function setWorking(working) {
     if (!working && previewStatus.classList.contains('busy')) setPreviewStatus();
     watchingRun = working;
+    document.getElementById('openManual').disabled = working || !canMake;
     sendButton.disabled = working || !assistantConfigured || !canMake;
     revisionSelect.disabled = working || !currentProject?.revisions?.length;
     if (prepareSlice) prepareSlice.disabled = working || !canMake || !activeSource;
@@ -572,6 +635,9 @@
   const importTab = document.getElementById('importTab');
   const sourceName = document.getElementById('sourceName');
   function chooseMode(mode, focusInput = true) {
+    const drawing = mode === 'manual' && canMake;
+    document.getElementById('manualTab').setAttribute('aria-selected', String(drawing));
+    document.getElementById('manualCard').classList.toggle('hidden', !drawing);
     const importing = mode === 'import';
     const describing = mode === 'describe';
     document.getElementById('previewHeading').closest('section').classList.toggle('hidden', mode === 'history');
@@ -582,7 +648,18 @@
     if (importing) { form.reset(); document.getElementById('model').focus(); }
     else if (describing && canMake && focusInput) document.getElementById('message').focus();
   }
-  describeTab.onclick = () => { if (describeTab.getAttribute('aria-selected') !== 'true') { clearActive(); chooseMode('describe'); } };
+  document.getElementById('manualTab').onclick = () => {
+    if (!canMake || watchingRun) return;
+    if (importedFile || !currentProject || (selectedRevision && !selectedRevision.manual)) clearActive();
+    showSliceSetup(false);
+    chooseMode('manual');
+  };
+  describeTab.onclick = () => {
+    if (watchingRun || describeTab.getAttribute('aria-selected') === 'true') return;
+    if (!currentProject) clearActive();
+    showSliceSetup(false);
+    chooseMode('describe');
+  };
   importTab.onclick = () => { if (importTab.getAttribute('aria-selected') !== 'true') { clearActive(); chooseMode('import'); } };
   function clearActive() {
     setPreviewStatus();
@@ -618,6 +695,7 @@
     document.getElementById('reviewCard').classList.add('hidden');
     document.getElementById('evidenceCard').classList.add('hidden');
     sliceRevisionButton.disabled = true;
+    document.getElementById('downloadStl').classList.add('hidden');
     downloadModel.classList.add('hidden');
     downloadStep.classList.add('hidden');
     openDesktop.classList.add('hidden');
@@ -628,6 +706,10 @@
   async function request(path, options) {
     const response = await fetch(path, {cache: 'no-store', ...options});
     if (response.status === 401) {
+      if (document.getElementById('cad').open) {
+        document.getElementById('cadLogin').hidden = false;
+        throw new Error('Your session expired. Sign in again, then retry this build.');
+      }
       if (document.getElementById('message').value.trim()) {
         sessionRecovery.hidden = false;
       } else {
@@ -934,6 +1016,16 @@
     messagesNode.classList.toggle('hidden', !messages.length);
     const revisions = Array.isArray(project.revisions) ? project.revisions : [];
     selectedRevision = revisions.find(revision => revision.id === preferredRevision) || revisions.at(-1) || null;
+    const manual = selectedRevision?.manual;
+    if (canMake) {
+      const drawing = manual || (!selectedRevision && !assistantConfigured && !messages.length);
+      chooseMode(drawing ? 'manual' : 'describe', false);
+    }
+    document.getElementById('openManual').textContent = manual ? 'Edit sketch' : 'Open workbench';
+    document.getElementById('manualStatus').textContent = manual ? manual.features.length + ' features · ' + Object.keys(manual.variables).length + ' shared dimensions' : '';
+    const stl = document.getElementById('downloadStl');
+    stl.classList.toggle('hidden', !selectedRevision?.mesh_sha256);
+    if (selectedRevision?.mesh_sha256) stl.href = '/api/projects/' + project.id + '/revisions/' + selectedRevision.id + '/stl';
     const earlierRevision = selectedRevision && selectedRevision !== revisions.at(-1);
     const latestIndex = messages.findLastIndex(item => item.role === 'assistant' &&
       (!earlierRevision || item.run_id === selectedRevision.run_id));
@@ -971,7 +1063,7 @@
     const firstModel = revisions[0]?.features?.at(-1);
     const featureName = firstModel?.label || firstModel?.name;
     const designName = project.name && project.name !== 'Untitled design' ? project.name : (featureName || 'Untitled design').replace(/([a-z])([A-Z])/g, '$1 $2');
-    sourceName.textContent = selectedRevision ? `Revision ${revisions.indexOf(selectedRevision) + 1}` : 'Describe a part to create a model.';
+    sourceName.textContent = selectedRevision ? `Revision ${revisions.indexOf(selectedRevision) + 1}` : 'Sketch a part, describe it with AI, or import a model.';
     if (workbenchTitle) workbenchTitle.textContent = selectedRevision ? designName : 'New design';
     if (selectedRevision?.origin === 'desktop') sourceName.textContent += ' · Desktop edit';
     bookmark(project.id, selectedRevision?.id);
@@ -1754,7 +1846,9 @@
       await refresh();
     } catch (error) { noticeNode.textContent = error.message; }
     try {
-      await refreshAssistant();
+      try { await refreshAssistant(); }
+      catch { document.getElementById('assistantState').textContent = 'Unavailable'; }
+      if (!assistantConfigured && canMake && !activeSource && !currentProject && !sourceEpoch) chooseMode('manual', false);
       const initialEpoch = sourceEpoch;
       await refreshProjects();
       const saved = new URLSearchParams(window.location.search);
@@ -1765,6 +1859,43 @@
       assistantNotice.textContent = error.message;
     }
   }
+  const editor = createManualEditor(svgElement, async (design, requestId) => {
+    if (!canMake || watchingRun) throw new Error('Wait for the active build.');
+    const epoch = sourceEpoch;
+    const post = body => ({method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    setWorking(true);
+    try {
+      if (!currentProject) {
+        const created = await request('/api/projects', post({}));
+        if (epoch !== sourceEpoch) throw new Error('The active design changed.');
+        currentProject = created;
+        editor.bind(created.id);
+        bookmark(created.id, null);
+      }
+      const path = '/api/projects/' + currentProject.id;
+      let run = await request(path + '/runs', post({
+        manual:design, request_id:requestId, revision_id:selectedRevision?.id || null,
+        expected_head:currentProject.revisions.at(-1)?.id || null
+      }));
+      while (['queued','working'].includes(run.state)) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        run = await request(path + '/runs/' + run.id);
+      }
+      if (run.state !== 'ready') throw new Error(run.message);
+      const project = await request(path);
+      if (epoch !== sourceEpoch) throw new Error('Open the saved design to see the result.');
+      clearSelectedJob();
+      document.getElementById('reviewCard').classList.add('hidden');
+      document.getElementById('evidenceCard').classList.add('hidden');
+      renderProject(project, run.revision_id);
+      refreshProjects().catch(error => { noticeNode.textContent = error.message; });
+    } finally {
+      if (epoch === sourceEpoch) setWorking(false);
+    }
+  });
+  document.getElementById('openManual').onclick = () => {
+    if (canMake && !watchingRun) editor.open(selectedRevision?.manual, selectedRevision?.id || currentProject?.id || 'new');
+  };
   initialize();
 })();
 </script>
