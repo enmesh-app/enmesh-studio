@@ -88,7 +88,9 @@ Multiply or divide a length by a number without a unit.
 On the mounting plate, change `width` and `hole`.
 Both centers stay `margin` millimeters from the edges.
 Drag a hole to change this shared margin.
-It supports up to 32 features and 24 shared dimensions.
+Use up to 32 features, 24 shared dimensions and 256 commands.
+An extrusion uses five commands.
+A counterbore uses five more.
 
 Undo and Redo affect the current draft.
 Save before you reload the page or open another design.

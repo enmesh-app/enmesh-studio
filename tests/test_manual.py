@@ -213,3 +213,15 @@ class MechanicalTests(unittest.TestCase):
         d['features'].pop()
         d['features'][0].update(revolve='y', x=25)
         self.assertEqual(json.loads(compile_design(d))['commands'][3]['command'], 'solid.revolve')
+
+    def test_pattern_budget_counts_each_counterbore_before_build(self):
+        d = example()
+        base, hole = d["features"]
+        hole.update(seat=12, recess=2)
+        d["features"] = [base] + [dict(hole, x=n) for n in range(25)]
+        self.assertEqual(len(json.loads(compile_design(d))["commands"]), 255)
+        d["features"].append(dict(hole, x=26))
+        with self.assertRaisesRegex(ValueError, "265 commands"):
+            compile_design(d)
+        d["features"][-1]["enabled"] = False
+        self.assertEqual(len(json.loads(compile_design(d))["commands"]), 255)

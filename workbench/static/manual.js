@@ -200,6 +200,11 @@ function createManualEditor(svg, save) {
        count+state.design.features.length-1>32 || !Number.isFinite(value(pitch)) || !value(pitch)) {
       message.textContent='Choose a circle or rectangle, a nonzero pitch and 2 to 32 total features.';return;
     }
+    const commands=state.design.features.reduce((sum,item)=>sum+(item.enabled?
+      5+('seat' in item?5:0)+Number('edge' in item)+Number('wall' in item):0),state.design.base?1:0);
+    if(f.enabled && commands+(count-1)*('seat' in f?10:5)>256) {
+      message.textContent='Reduce the count. This pattern exceeds the 256-command limit.';return;
+    }
     change(()=>{
       const ref=reference(f);
       for(let n=1;n<count;n++){

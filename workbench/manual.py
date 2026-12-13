@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 
 from .cad_worker import SolidCraftWorker
+from .cad_worker.solidcraft import MAX_COMMANDS
 
 from .dimensions import Dimensions, number as _number
 
@@ -135,6 +136,8 @@ def compile_design(design: dict) -> str:
         ])
     if not commands:
         raise ValueError("Enable a feature to build the part.")
+    if len(commands) > MAX_COMMANDS:
+        raise ValueError(f"This design needs {len(commands)} commands. Reduce the pattern or counterbores to fit {MAX_COMMANDS}.")
     return json.dumps({"commands": commands}, separators=(",", ":"), allow_nan=False)
 
 
