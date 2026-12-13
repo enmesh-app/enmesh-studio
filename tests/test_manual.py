@@ -149,3 +149,79 @@ class ManualTests(unittest.TestCase):
         rows = json.loads(path.read_text())
         self.assertEqual(len(rows), 81)
         self.assertTrue(all(name and min(x, y, z) > 0 for name, x, y, z in rows))
+
+
+class MechanicalTests(unittest.TestCase):
+    def test_edge_distance_and_shared_holes_survive_resize(self):
+        design = example()
+        base, hole = design['features']
+        base.update(width="width")
+        hole.update(ref="F4", x="margin-width/2", diameter="bolt")
+        design["features"].append(dict(hole, ref="F7", x="-F4.x", y="F4.y", diameter="F4.diameter"))
+        for width, bolt in [(44, 3), (82, 5)]:
+            design['variables'].update(width=width, bolt=bolt, margin="(0.25 in + 2mm)*2 - 0.47cm")
+            commands = json.loads(compile_design(design))['commands']
+            for index, sign in [(6, -1), (11, 1)]:
+                params = commands[index]['params']
+                self.assertEqual(params['center'], [sign * (width/2 - 12), 0])
+                self.assertEqual(params['radius'], (bolt + .15)/2)
+        design['features'].reverse()
+        design['features'][0]['operation'] = 'add'
+        self.assertEqual(json.loads(compile_design(design))['commands'][1]['params']['center'], [29, 0])
+
+    def test_cycles_missing_links_and_unsafe_arithmetic(self):
+        d = example()
+        d["features"][1].update(ref="F2")
+        for value, error in [('height+width', 'cycle'), ('F9.x', 'Missing'), ('F2.depth', 'cycle'),
+                             ('width/0', 'nonzero'), ('1/2mm', 'scalar'), ('3**4', 'Invalid'),
+                             ('x'*129, 'Invalid'), ('2mm*2in', 'scalar'), ('1+'*27+'1','Invalid'),
+                             ('__import__("os")','Invalid'), ('5e6', 'Invalid')]:
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, error):
+                d["variables"]["height"] = value
+                compile_design(d)
+        d["variables"]["height"] = 6
+        d["features"][0].update(ref="F1", x="F2.x")
+        d["features"][1].update(enabled=False)
+        with self.assertRaisesRegex(ValueError, 'suppressed'):
+            compile_design(d)
+        d["features"][1].update(ref="F1")
+        with self.assertRaisesRegex(ValueError, 'Conflicting'):
+            compile_design(d)
+
+    def test_ops_and_counterbore_probe(self):
+        d = example()
+        base, hole = d['features']
+        for edge in ("fillet", "chamfer"):
+            base.update(edge=edge, corner="2 mm", wall=1)
+            commands = json.loads(compile_design(d))["commands"]
+            self.assertEqual([c['command'] for c in commands[4:6]], ['solid.'+edge, 'solid.shell'])
+        base['corner'] = 25
+        with self.assertRaisesRegex(ValueError, "corner"):
+            compile_design(d)
+        d = example()
+        d['features'][1].update(seat=12, recess=2)
+        rows = [{} for _ in range(15)]
+        for i, volume in [(4, 7200), (9, 6900), (14, 6850)]:
+            rows[i] = dict(volume=volume, bodies=[{}])
+        inspect_features(d, rows)
+        rows[-1]['volume'] = 6900
+        with self.assertRaisesRegex(FeatureError, "removes no material"):
+            inspect_features(d, rows)
+        d['features'][1]['seat'] = 8
+        with self.assertRaisesRegex(ValueError, 'counterbore'):
+            compile_design(d)
+        d['features'].pop()
+        d['features'][0].update(revolve='y', x=25)
+        self.assertEqual(json.loads(compile_design(d))['commands'][3]['command'], 'solid.revolve')
+
+    def test_pattern_budget_counts_each_counterbore_before_build(self):
+        d = example()
+        base, hole = d["features"]
+        hole.update(seat=12, recess=2)
+        d["features"] = [base] + [dict(hole, x=n) for n in range(25)]
+        self.assertEqual(len(json.loads(compile_design(d))["commands"]), 255)
+        d["features"].append(dict(hole, x=26))
+        with self.assertRaisesRegex(ValueError, "265 commands"):
+            compile_design(d)
+        d["features"][-1]["enabled"] = False
+        self.assertEqual(len(json.loads(compile_design(d))["commands"]), 255)

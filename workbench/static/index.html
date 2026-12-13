@@ -399,9 +399,24 @@
     </section>
     <section>
       <h3>Feature dimensions · mm</h3><p id="cadHardware"></p><div id="cadFields"></div>
+      <details><summary>Sketch constraints</summary>
+        <label>Reference feature<select id="cadSource"></select></label>
+        <label>Relationship<select id="cadRelation">
+          <option value="x">Align first coordinate</option><option value="y">Align second coordinate</option>
+          <option value="center">Coincident centers</option><option value="equal">Equal size</option>
+          <option value="flipx">Mirror center left to right</option><option value="flipy">Mirror center top to bottom</option>
+        </select></label>
+        <button id="cadRelate">Link selection</button>
+        <p>A link replaces the corresponding value. Enter a number to release it.</p>
+      </details>
+      <details><summary>Linear pattern</summary>
+        <label>Repeat along<select id="cadDirection"><option value="x">First coordinate</option><option value="y">Second coordinate</option></select></label>
+        <label>Count with original<input id="cadCount" type="number" min="2" max="32" value="3"></label>
+        <label>Pitch in mm<input id="cadPitch" value="10"></label><button id="cadPattern">Repeat profile</button>
+      </details>
       <h3>Shared dimensions</h3><div id="cadVariables"></div>
       <div class="cad-row"><input id="cadKey" placeholder="Name" maxlength="24" aria-label="Dimension name"><button id="cadNew">Define</button></div>
-      <p>Enter a number, a name, or a name with an offset such as width-4.</p>
+      <p>Use mm, cm or in. Try width/2-margin or (2 in + 4 mm)/2.</p>
     </section>
   </div>
   <div class="cad-bar"><span role="status" id="cadMessage"></span><a href="/auth/login" hidden id="cadLogin" target="_blank" rel="noopener">Sign in again</a><button id="cadSave">Build and save revision</button></div>

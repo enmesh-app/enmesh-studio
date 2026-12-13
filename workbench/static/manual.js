@@ -1,5 +1,47 @@
 'use strict';
 
+// Keep the sketch responsive during drags. The server resolves and bounds every
+// dimension again before preview or save. No expression reaches the CAD worker.
+function sketchValue(input, design, seen = new Map()) {
+  if(typeof input === 'number') return input;
+  if(typeof input !== 'string' || input.length>128) return NaN;
+  const tokens=input.match(/(?:\d+\.?\d*|\.\d+)(?:\s*(?:mm|cm|in))?|[A-Za-z]\w*(?:\.\w+)?|[-+*/()]/g);
+  if(!tokens || tokens.length>48 || tokens.join('').replaceAll(' ','')!==input.replaceAll(' ','')) return NaN;
+  let i=0;
+  function term(priority=0) {
+    const token=tokens[i++];
+    if(!token) return NaN;
+    let result;
+    if(token==='(') {
+      result=term();
+      if(tokens[i++]!==')') return NaN;
+    } else if(token==='-' || token==='+') result=(token==='-'?-1:1)*term(3);
+    else if(/^\d|^\./.test(token)) {
+      const scale={in:25.4,mm:1,cm:10}[token.slice(-2)];
+      result=scale?Number(token.slice(0,-2))*scale:Number(token);
+    } else if(/^[A-Za-z]/.test(token)) {
+      if(!seen.has(token)) {
+        if(seen.size>=400) return NaN;
+        seen.set(token,NaN);
+        const [ref,k]=token.split('.');
+        const source=k?design.features.find(f=>f.enabled && f.ref===ref):design.variables;
+        if(source && Object.hasOwn(source,k||ref)) seen.set(token,sketchValue(source[k||ref],design,seen));
+      }
+      result=seen.get(token);
+    } else return NaN;
+    while(i<tokens.length) {
+      const op=tokens[i], level={'+':1,'-':1,'*':2,'/':2}[op];
+      if(!level || level<=priority) break;
+      i++;
+      const right=term(level);
+      result=op==='+'?result+right:op==='-'?result-right:op==='*'?result*right:result/right;
+    }
+    return result;
+  }
+  const result=term();
+  return i===tokens.length && Math.abs(result)<=1000?Number(result.toFixed(6)):NaN;
+}
+
 function createManualEditor(svg, save) {
   const el = id => document.getElementById('cad' + id);
   const dialog = el(''), sketch = el('Sketch'), message = el('Message');
@@ -26,18 +68,14 @@ function createManualEditor(svg, save) {
         ...fits.map(([,gap],i) => bore('pin','thickness',{gap,x:i*16-24})));
       case 'jig': return design('Drill guide',{bit:5,height:12},box(70,20,'height'),
         ...[-24,0,24].map(x=>bore('bit','height',{x,gap:0.15})));
-      default: return design('Mounting plate',{width:76,length:42,thickness:4,hole:4},
-        box('width','length','thickness'), ...[-26,26].map(x=>bore('hole','thickness',{x,gap:0.35})));
+      default: return design('Mounting plate',{width:76,length:42,thickness:4,hole:4,margin:12},
+        box('width','length','thickness'), ...['margin-width/2','width/2-margin'].map(x=>bore('hole','thickness',{x,gap:0.35})));
     }
   }
 
   let state, key, undo = [], redo = [], scale = 4, parts, saving = false, retry;
   const current = () => state.design.features[state.index];
-  const value = input => {
-    if (typeof input === 'number') return input;
-    const m = /^([a-zA-Z][a-zA-Z0-9_]{0,23})([+-]\d{1,4}(?:\.\d{1,6})?)?$/.exec(input);
-    return m && Object.hasOwn(state.design.variables,m[1]) ? Number(state.design.variables[m[1]]) + Number(m[2] || 0) : NaN;
-  };
+  const value = input => sketchValue(input,state.design);
   const parse = text => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(text) : text.trim();
   const round = n => Math.round(n*1e6)/1e6;
   function change(action, redraw = true) {
@@ -83,7 +121,12 @@ function createManualEditor(svg, save) {
     showSketch();
   }
   el('Add').onclick = () => insert(profile(el('Shape').value.toLowerCase(),{plane:current().plane}));
-  el('Copy').onclick = () => insert(structuredClone(current()));
+  function copyProfile(f) {
+    const copy=structuredClone(f);
+    for(const key of ['ref','edge','corner','wall']) delete copy[key];
+    return copy;
+  }
+  el('Copy').onclick = () => insert(copyProfile(current()));
   el('Delete').onclick = () => change(()=>{
     state.design.features.splice(state.index,1);
     state.index = Math.max(0,state.index-1);
@@ -126,30 +169,110 @@ function createManualEditor(svg, save) {
     parent.append(b);
     return b;
   }
+  function reference(source) {
+    if(!source.ref) {
+      // Never reuse a removed reference while a formula still names it.
+      const text=JSON.stringify(state.design);
+      let id=1;
+      while(text.includes('"F'+id+'"') || text.includes('F'+id+'.')) id++;
+      source.ref='F'+id;
+    }
+    return source.ref;
+  }
+  function relate() {
+    const f=current(), source=state.design.features[Number(el('Source').value)];
+    if(!source || source===f || source.plane!==f.plane) {
+      message.textContent='Choose another feature on the same plane.';return;
+    }
+    const mode=el('Relation').value;
+    const keys=mode==='equal'?(f.shape==='circle'?['diameter','gap']:['width','height']):
+      mode==='x'||mode==='y'?[mode]:['x','y'];
+    if(mode==='equal' && (source.shape!==f.shape || f.shape==='polygon')) {
+      message.textContent='Choose two circles or two rectangles for equal size.';return;
+    }
+    if(keys.some(k=>/F\d+\./.test(f[k]))) {
+      message.textContent='Conflicting constraint. Replace the linked field with a number first.';return;
+    }
+    change(()=>{
+      const ref=reference(source);
+      for(const k of keys) f[k]=(mode==='flip'+k?'-':'')+ref+'.'+k;
+    });
+  }
+  el('Relate').onclick=relate;
+  el('Pattern').onclick=()=>{
+    const f=current(), count=Number(el('Count').value), pitch=el('Pitch').value.trim();
+    if(f.shape==='polygon' || !Number.isInteger(count) || count<2 ||
+       count+state.design.features.length-1>32 || !Number.isFinite(value(pitch)) || !value(pitch)) {
+      message.textContent='Choose a circle or rectangle, a nonzero pitch and 2 to 32 total features.';return;
+    }
+    const commands=state.design.features.reduce((sum,item)=>sum+(item.enabled?
+      5+('seat' in item?5:0)+Number('edge' in item)+Number('wall' in item):0),state.design.base?1:0);
+    if(f.enabled && commands+(count-1)*('seat' in f?10:5)>256) {
+      message.textContent='Reduce the count. This pattern exceeds the 256-command limit.';return;
+    }
+    change(()=>{
+      const ref=reference(f);
+      for(let n=1;n<count;n++){
+        const copy=copyProfile(f);
+        for(const k of ['x','y','width','height','diameter','gap','depth','offset','seat','recess'])
+          if(Object.hasOwn(copy,k)) copy[k]=ref+'.'+k;
+        copy[el('Direction').value]+='+'+n+'*('+pitch+')';
+        state.design.features.push(copy);
+      }
+    });
+  };
+  function mechanics(f,props,dimension) {
+    const select=(label,key,options,init)=>field(props,label,f[key]||'',v=>{
+      if(v) f[key]=v;else delete f[key];
+      init?.(v);
+    },options);
+    select('Method','revolve',[['Extrude',''],['Revolve 360° · X','x'],['Revolve 360° · Y','y']]).disabled=!!f.edge || 'wall' in f || 'seat' in f;
+    if(!f.revolve && f.shape==='rectangle' && state.index===0 && f.plane==='XY'){
+      select('Corners','edge',[['Square',''],['Fillet','fillet'],['Chamfer','chamfer']],v=>{
+        if(v) f.corner??=2;else delete f.corner;
+      });
+      if(f.edge) dimension('corner','Corner size');
+      if('wall' in f) {
+        dimension('wall','Wall thickness');
+        button(props,'Remove shell',()=>change(()=>delete f.wall));
+      } else button(props,'Shell · open top',()=>change(()=>f.wall=1.6));
+    }
+    if(f.shape==='circle' && f.operation==='cut' && !f.revolve) {
+      if('seat' in f) {
+        dimension('seat','Seat diameter');dimension('recess','Seat depth');
+        button(props,'Remove counterbore',()=>change(()=>{delete f.seat;delete f.recess;}));
+      } else button(props,'Add counterbore',()=>change(()=>{f.seat=round(value(f.diameter)+4);f.recess=2;}));
+    }
+    const sources=state.design.features.flatMap((item,i)=>item===f || !item.enabled || item.plane!==f.plane?[]:
+      [new Option((i+1)+' '+item.shape+(item.ref?' · '+item.ref:''),i)]);
+    el('Source').replaceChildren(...sources);
+    el('Relate').disabled=!sources.length;
+  }
   function render() {
     const {design,index}=state, f=current();
     el('Name').value=design.name;
     const list=el('List');
     list.replaceChildren();
     design.features.forEach((item,i)=>{
-      const title=(i+1)+'  '+item.operation+' '+item.shape+(item.enabled?'':' · off');
+      const title=(i+1)+'  '+item.operation+' '+item.shape+(item.ref?' · '+item.ref:'')+(item.enabled?'':' · off');
       const b=button(list,title,()=>{state.index=i;render();});
       b.setAttribute('aria-pressed',String(index===i));
     });
-    el('Up').disabled=index===0;
-    el('Down').disabled=index===design.features.length-1;
+    const base=design.features[0], fixed=!!base.edge || 'wall' in base;
+    el('Up').disabled=index===0 || (fixed && index===1);
+    el('Down').disabled=index===design.features.length-1 || (fixed && index===0);
     el('Delete').disabled=design.features.length===1;
     el('Toggle').textContent=f.enabled?'Suppress':'Enable';
     el('Hardware').textContent=f.hardware?'Based on '+f.hardware+'. Review each dimension.':'';
     const props=el('Fields');
     props.replaceChildren();
     const dimension=(k,label)=>field(props,label,f[k],v=>f[k]=v);
-    field(props,'Operation',f.operation,v=>f.operation=v,[['Add','add'],['Cut','cut']]);
-    field(props,'Plane',f.plane,v=>f.plane=v,['XY','XZ','YZ'].map(p=>[p,p]));
+    field(props,'Operation',f.operation,v=>{f.operation=v;if(v==='add'){delete f.seat;delete f.recess;}},[['Add','add'],['Cut','cut']]);
+    field(props,'Plane',f.plane,v=>f.plane=v,['XY','XZ','YZ'].map(p=>[p,p])).disabled=!!f.edge || 'wall' in f;
     dimension('x','Center '+f.plane[0]);
     dimension('y','Center '+f.plane[1]);
     dimension('offset','Plane offset');
-    dimension('depth','Depth');
+    if(!f.revolve) dimension('depth','Depth');
     if (f.shape==='rectangle') {
       dimension('width','Width'); dimension('height','Height');
     } else if (f.shape==='circle') {
@@ -167,6 +290,7 @@ function createManualEditor(svg, save) {
       });
       if (f.points.length<64) button(props,'Add vertex',()=>change(()=>f.points.push([0,0])));
     }
+    mechanics(f,props,dimension);
     const vars=el('Variables');
     vars.replaceChildren();
     for (const [k,v] of Object.entries(design.variables)) {
@@ -200,7 +324,7 @@ function createManualEditor(svg, save) {
     // SolidCraft's XZ sketch ordinate follows negative world Z.
     const basis={XY:{tip:[x,y,d],normal:[0,0,1]}, XZ:{tip:[x,d,-y],normal:[0,1,0]},
                  YZ:{tip:[d,x,y],normal:[1,0,0]}};
-    solid.update(state.design,f.enabled?basis[f.plane]:null);
+    solid.update(state.design,f.enabled && !f.revolve?basis[f.plane]:null);
   }
   function draw() {
     const f=current();
@@ -208,9 +332,10 @@ function createManualEditor(svg, save) {
     el('Redo').disabled=!redo.length;
     el('Plane').textContent=f.plane+' · mm';
     const depth=value(f.depth);
+    for(const k of ['Grip','Less','More']) el(k).disabled=Boolean(f.revolve);
     const linked=['x','y','width','height','diameter','depth'].map(k=>f[k]).concat(f.points?.flat()||[])
       .filter(v=>typeof v==='string').map(v=>v.split(/[+-]/)[0]);
-    el('Link').textContent=linked.length?'Dragging also updates shared dimensions: '+[...new Set(linked)].join(', ')+'.':'';
+    el('Link').textContent=linked.length?'Drag a named dimension to edit it. Edit formulas and constraints in the fields.':'';
     el('Grip').textContent='Depth '+(Number.isFinite(depth)?round(depth)+' mm':'invalid');
     const info=f.shape==='rectangle'?[value(f.width),value(f.height)].map(round).join(' × ')+' mm':
       f.shape==='circle'?'Ø '+round(value(f.diameter)+value(f.gap))+' mm':f.points.length+' corners';
@@ -286,16 +411,18 @@ function createManualEditor(svg, save) {
     const old=target[k];
     if(typeof old==='number') target[k]=round(n);
     else {
-      const name=/^[a-zA-Z][a-zA-Z0-9_]*/.exec(old)?.[0];
-      if(name && Number.isFinite(value(old))) {
-        const vars=state.design.variables;
+      const vars=state.design.variables;
+      const name=/^([a-zA-Z][a-zA-Z0-9_]*)(?:[+-][0-9.]+)?$/.exec(old)?.[1];
+      if(name && typeof vars[name]==='number' && Number.isFinite(value(old))) {
         vars[name]=round(vars[name]+n-value(old));
+      } else if((old==='margin-width/2' || old==='width/2-margin') && typeof vars.margin==='number'){
+        vars.margin=round(vars.margin+(old.startsWith('margin')?1:-1)*(n-value(old)));
       }
     }
   }
   function depthChange(amount) {
     const f=current();
-    write(f,'depth',Math.max(.01,round(value(f.depth)+amount)));
+    if(!f.revolve) write(f,'depth',Math.max(.01,round(value(f.depth)+amount)));
   }
   el('More').onclick=()=>change(()=>depthChange(step()));
   el('Less').onclick=()=>change(()=>depthChange(-step()));

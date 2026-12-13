@@ -77,18 +77,54 @@ Each active feature must change the volume and leave one closed solid.
 - Use Up and Down to change the order.
 - Select Suppress to skip a feature or Enable to restore it.
 
-Use millimeters for all dimensions.
+Numbers without a unit use millimeters.
 A shared dimension controls each field that names it.
 For example, set `thickness` to 6 on the mounting plate.
 The plate and both holes now have a depth of 6 mm.
 Set one hole depth to `thickness-2` for a blind hole.
-Studio accepts numbers, names and a single numeric offset.
-It supports up to 32 features and 24 shared dimensions.
+Use parentheses and +, -, * or / in a formula.
+For example, enter `(2 in + 4 mm)/2` or `2.5 cm`.
+Multiply or divide a length by a number without a unit.
+On the mounting plate, change `width` and `hole`.
+Both centers stay `margin` millimeters from the edges.
+Drag a hole to change this shared margin.
+Use up to 32 features, 24 shared dimensions and 256 commands.
+An extrusion uses five commands.
+A counterbore uses five more.
 
 Undo and Redo affect the current draft.
 Save before you reload the page or open another design.
 If a build fails, correct the draft or use Undo.
 Studio keeps the last successful revision.
+
+## Link profiles
+
+Select a second profile on the same plane.
+Open Sketch constraints and select a reference feature.
+Choose a relationship and select Link selection.
+The link replaces the selected coordinates or size with a formula.
+For example, `-F1.x` mirrors the first coordinate of feature F1 about zero.
+The reference keeps its F number in any order.
+Enter a number to remove a link.
+If a reference forms a cycle, remove a link or use Undo.
+If a reference disappears, restore the source or replace the formula.
+
+For repeated circles or rectangles, open Linear pattern.
+Set the count and pitch, the distance between centers.
+Select Repeat profile.
+Each copy links to the original dimensions and position.
+Review the order before you cut material.
+
+## Shape the solid
+
+- For the first XY rectangle, use Corners to round or bevel the vertical edges.
+- Select Shell to remove the top and specify the wall thickness.
+- For a circular cut, select Add counterbore to widen the end at full depth.
+- For a turned part, draw a profile beside a sketch axis at zero plane offset.
+- Select Revolve under Method to turn the profile a full circle about that axis.
+
+Use a plain profile for a revolution.
+Inspect the solid view for the result of each operation.
 
 ## Size a pocket
 

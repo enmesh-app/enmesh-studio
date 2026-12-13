@@ -5,21 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import re
 from pathlib import Path
 
 from .cad_worker import SolidCraftWorker
+from .cad_worker.solidcraft import MAX_COMMANDS
 
-NAME = r"[A-Za-z][A-Za-z0-9_]{0,23}"
-REFERENCE = re.compile(rf"({NAME})([+-](?:[0-9]{{1,4}}(?:\.[0-9]{{1,6}})?))?")
+from .dimensions import Dimensions, number as _number
+
 PROFILES = {"circle": {"diameter", "gap"}, "rectangle": {"width", "height"}, "polygon": {"points"}}
 COMMON = {"shape", "operation", "plane", "x", "y", "offset", "depth", "enabled"}
-
-
-def _number(value: object, field: str, lower: float = -1000) -> float:
-    if type(value) not in (int, float) or not lower <= value <= 1000:
-        raise ValueError(f"{field} must be between {lower} and 1000 mm.")
-    return round(value, 6)
 
 
 def compile_design(design: dict) -> str:
@@ -30,16 +24,10 @@ def compile_design(design: dict) -> str:
     name = design["name"]
     if not isinstance(name, str) or not name.strip() or not name.isprintable() or len(name) > 80:
         raise ValueError("Give this design a name of 1 to 80 characters.")
-    variables = design["variables"]
-    if not isinstance(variables, dict) or len(variables) > 24:
-        raise ValueError("Use at most 24 named dimensions.")
-    for key, value in variables.items():
-        if not re.fullmatch(NAME, key):
-            raise ValueError("Start each dimension with a letter. Use up to 24 letters, digits or underscores.")
-        _number(value, key)
     features = design["features"]
     if not isinstance(features, list) or not 1 <= len(features) <= 32:
         raise ValueError("Use 1 to 32 features.")
+    dimensions = Dimensions(design["variables"], features)
     commands = []
     vertices = 0
     for index, feature in enumerate(features, 1):
@@ -51,19 +39,19 @@ def compile_design(design: dict) -> str:
             hardware = feature["hardware"]
             if not isinstance(hardware, str) or not hardware.isprintable() or len(hardware) > 120:
                 raise ValueError(f"{label} needs a valid hardware name.")
-        if shape not in PROFILES or set(feature) - {"hardware"} != COMMON | PROFILES[shape]:
+        optional = {"hardware", "ref", "revolve"}
+        if shape == "rectangle":
+            optional.update(("edge", "corner", "wall"))
+        if shape == "circle" and feature.get("operation") == "cut":
+            optional.update(("seat", "recess"))
+        if shape not in PROFILES or set(feature) - optional != COMMON | PROFILES[shape]:
             raise ValueError(f"{label} has invalid fields.")
         if (feature["operation"] not in ("add", "cut") or type(feature["enabled"]) is not bool
                 or feature["plane"] not in ("XY", "XZ", "YZ")):
             raise ValueError(f"{label} needs a valid operation, state and plane.")
 
         def resolve(value: object, field: str, lower: float = -1000) -> float:
-            if isinstance(value, str):
-                ref = REFERENCE.fullmatch(value)
-                if not ref or ref[1] not in variables:
-                    raise ValueError(f"{label} needs a number or named dimension for {field}.")
-                value = variables[ref[1]] + float(ref[2] or 0)
-            return _number(value, f"{label} {field}", lower)
+            return dimensions.resolve(value, f"{label} {field}", lower)
 
         x, y, offset = (resolve(feature[k], k) for k in ("x", "y", "offset"))
         depth = resolve(feature["depth"], "depth", 0.01)
@@ -92,6 +80,34 @@ def compile_design(design: dict) -> str:
                 outline.append([resolve(point[0], "vertex X") + x, resolve(point[1], "vertex Y") + y])
             _simple_polygon(outline, label)
             draw, params = "sketch.line", {"points": outline, "closed": True}
+        extras = []
+        if "edge" in feature or "corner" in feature:
+            edge = feature.get("edge")
+            if edge not in ("fillet", "chamfer") or index != 1 or feature["plane"] != "XY":
+                raise ValueError("Apply corner finishes to the first XY rectangle.")
+            size = resolve(feature.get("corner"), "corner", 0.01)
+            if size * 2 >= min(width, height):
+                raise ValueError("Use a corner size smaller than half the shortest side.")
+            picks = [[x + i*width/2, y + j*height/2, offset + depth/2] for i in (-1, 1) for j in (-1, 1)]
+            extras.append({"command": "solid." + edge,
+                           "params": {"edges": picks, "radius" if edge == "fillet" else "distance": size}})
+        if "wall" in feature:
+            wall = resolve(feature["wall"], "wall", 0.01)
+            if index != 1 or feature["plane"] != "XY" or wall >= min(width/2, height/2, depth):
+                raise ValueError("Use a thinner wall on the first XY rectangle.")
+            extras.append({"command": "solid.shell", "params": {"faces": [[x, y, offset+depth]], "thickness": wall}})
+        if "seat" in feature or "recess" in feature:
+            seat = resolve(feature.get("seat"), "counterbore diameter", 0.01)
+            recess = resolve(feature.get("recess"), "counterbore depth", 0.01)
+            if seat <= size or recess >= depth:
+                raise ValueError(f"{label} needs a wider, shallower counterbore than the hole.")
+            extras.extend([
+                {"command": "inspect.center_of_mass", "params": {}},
+                {"command": "sketch.create", "params": {"plane": feature["plane"], "offset": offset+depth-recess}},
+                {"command": "sketch.circle.center", "params": {"center": [x, y], "radius": seat/2}},
+                {"command": "sketch.finish", "params": {}},
+                {"command": "solid.extrude", "params": {"distance": recess, "operation": "cut"}},
+            ])
         if not feature["enabled"]:
             continue
         operation = "cut" if feature["operation"] == "cut" else "join"
@@ -99,17 +115,29 @@ def compile_design(design: dict) -> str:
             if operation == "cut":
                 raise ValueError("The first active feature must add material.")
             operation = "new"
+        solid = {"operation": operation, "name": f"{operation.title()}{index}"}
+        if "revolve" in feature:
+            axis = feature["revolve"]
+            if axis not in ("x", "y") or extras or offset != 0:
+                raise ValueError("Revolve a plain profile on a plane with zero offset around x or y.")
+            solid.update(axis={"type": "sketch_axis", "axis": axis}, angle=360)
+            tool = "solid.revolve"
+        else:
+            solid.update(distance=depth)
+            tool = "solid.extrude"
         commands.extend([
             {"command": "sketch.create", "params": {"plane": feature["plane"], "offset": offset,
                                                      "name": f"Profile{index}"}},
             {"command": draw, "params": params},
             {"command": "sketch.finish", "params": {}},
-            {"command": "solid.extrude", "params": {"distance": depth, "operation": operation,
-                                                     "name": f"{operation.title()}{index}"}},
+            {"command": tool, "params": solid},
+            *extras,
             {"command": "inspect.center_of_mass", "params": {}},
         ])
     if not commands:
         raise ValueError("Enable a feature to build the part.")
+    if len(commands) > MAX_COMMANDS:
+        raise ValueError(f"This design needs {len(commands)} commands. Reduce the pattern or counterbores to fit {MAX_COMMANDS}.")
     return json.dumps({"commands": commands}, separators=(",", ":"), allow_nan=False)
 
 
@@ -140,10 +168,16 @@ class FeatureError(ValueError):
 def inspect_features(design: dict, results: list) -> None:
     """A successful CLI exit alone does not mean that a cut touched the part."""
     previous = 0.0
-    active = iter(results[4::5])
+    program = json.loads(compile_design(design))["commands"]
+    active = (row for cmd, row in zip(program, results) if cmd["command"] == "inspect.center_of_mass")
     for index, feature in enumerate(design["features"], 1):
         if not feature["enabled"]:
             continue
+        if "seat" in feature:
+            hole = next(active)
+            if (not 0 < hole.get("volume", 0) < previous or hole.get("skipped") or len(hole.get("bodies", [])) != 1):
+                raise FeatureError(f"Hole {index} must cut one connected solid.")
+            previous = hole["volume"]
         probe = next(active)
         volume = probe.get("volume")
         if (type(volume) not in (int, float) or not math.isfinite(volume) or volume <= 0
