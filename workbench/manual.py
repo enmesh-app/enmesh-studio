@@ -157,9 +157,13 @@ def inspect_features(design: dict, results: list) -> None:
         previous = volume
 
 
-def build_manual(*, design: dict, output: Path, worker: SolidCraftWorker) -> dict:
-    program = compile_design(design)
-    report = worker.build(program, None, output, [], inspect_results=lambda rows: inspect_features(design, rows))
+def build_manual(*, design: dict, output: Path, worker: SolidCraftWorker, interactive: bool = False) -> dict:
+    try:
+        program = compile_design(design)
+    except ValueError as error:
+        raise FeatureError(str(error)) from error
+    report = worker.build(program, None, output, [], inspect_results=lambda rows: inspect_features(design, rows),
+                          interactive=interactive)
     m = report["measurements"]
     volume = m.get("volume_mm3")
     if (m.get("solid_count") != 1 or m.get("closed") is not True or type(volume) not in (float, int)

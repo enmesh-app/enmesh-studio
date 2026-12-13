@@ -25,6 +25,7 @@ from .cad_worker import SUPPORTED_DOCUMENT_SUFFIXES, CadWorkerError
 from .desktop_exchange import DesktopExchange
 from .enmesh_hub import EnmeshHub, EnmeshHubError, EnmeshHubRejected
 from .manyfold import Manyfold, ManyfoldError
+from .manual import FeatureError, build_manual
 from .pipeline import PipelineError, export_stl, run_job
 from .printbuddy import Printbuddy, PrintbuddyError, PrintbuddyPending
 from .profile_store import ProfileStore
@@ -547,7 +548,7 @@ class LocalHandler(BaseHTTPRequestHandler):
         if path == "/":
             html = STATIC_HTML.read_text(encoding="utf-8").replace("__APP_NAME__", APP_NAME)
             self._response(200, html.encode(), "text/html; charset=utf-8")
-        elif path in ("/manual.js", "/manual.css", "/hardware.json"):
+        elif path in ("/manual.js", "/solid-view.js", "/manual.css", "/hardware.json"):
             content_type = {".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
             asset = STATIC_HTML.with_name(path[1:])
             self._response(200, asset.read_bytes(), content_type[asset.suffix] + "; charset=utf-8")
@@ -1073,6 +1074,33 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._error(404, "Revision not found")
             except ValueError as exc:
                 self._error(400, str(exc))
+        elif path == "/api/manual/preview":
+            try:
+                design = self._json_body()
+            except ValueError as exc:
+                self._error(400, str(exc))
+                return
+            # Drafts share the bounded preview slot with imports. Never queue stale work.
+            if not self.server.preview_slot.acquire(blocking=False):
+                self._json(200, {"busy": True})
+                return
+            try:
+                with tempfile.TemporaryDirectory(prefix="studio-sketch-") as folder:
+                    result = build_manual(design=design, output=Path(folder),
+                                          worker=self.server.projects.cad.worker("local"), interactive=True)
+                    report = result["report"]
+                    mesh = report["preview"]
+                    response = {"mesh": {"points": mesh["points"], "faces": mesh["faces"]},
+                                "measurements": report["measurements"]}
+                    if mesh.get("simplified"):
+                        response["simplified"] = True
+            except FeatureError as exc:
+                response = {"error": str(exc)}
+            except (CadWorkerError, OSError, ValueError):
+                response = {"error": "SolidCraft could not build this draft. Review the profiles and the local CAD setup."}
+            finally:
+                self.server.preview_slot.release()
+            self._json(200, response)
         elif path == "/api/models/preview":
             if self.headers.get("Content-Type", "").split(";", 1)[0] != "application/octet-stream":
                 self._error(415, "Use a binary CAD model upload")
