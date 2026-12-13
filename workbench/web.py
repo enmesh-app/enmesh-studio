@@ -626,10 +626,14 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._json(200, self.server.projects.run(parts[3], parts[5]))
             except FileNotFoundError:
                 self._error(404, "Run not found")
-        elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/revisions/[0-9a-f]{32}/model", path):
+        elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/revisions/[0-9a-f]{32}/(model|original)", path):
             parts = path.split("/")
             try:
-                content = self.server.projects.model_bytes(parts[3], parts[5])
+                if parts[6] == "original":
+                    content, suffix = self.server.projects.original_bytes(parts[3], parts[5])
+                else:
+                    content = self.server.projects.model_bytes(parts[3], parts[5])
+                    suffix = ".sc"
             except FileNotFoundError:
                 self._error(404, "Revision not found")
                 return
@@ -638,7 +642,7 @@ class LocalHandler(BaseHTTPRequestHandler):
                 return
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Disposition", f'attachment; filename="{parts[5]}.sc"')
+            self.send_header("Content-Disposition", f'attachment; filename="{parts[5]}{suffix}"')
             self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -1087,7 +1091,8 @@ class LocalHandler(BaseHTTPRequestHandler):
             try:
                 with tempfile.TemporaryDirectory(prefix="studio-sketch-") as folder:
                     result = build_manual(design=design, output=Path(folder),
-                                          worker=self.server.projects.cad.worker("local"), interactive=True)
+                                          worker=self.server.projects.cad.worker("local"), interactive=True,
+                                          base=self.server.projects.design_base(design))
                     report = result["report"]
                     mesh = report["preview"]
                     response = {"mesh": {"points": mesh["points"], "faces": mesh["faces"]},
@@ -1101,7 +1106,7 @@ class LocalHandler(BaseHTTPRequestHandler):
             finally:
                 self.server.preview_slot.release()
             self._json(200, response)
-        elif path == "/api/models/preview":
+        elif path in ("/api/models/preview", "/api/models/adapt"):
             if self.headers.get("Content-Type", "").split(";", 1)[0] != "application/octet-stream":
                 self._error(415, "Use a binary CAD model upload")
                 return
@@ -1132,7 +1137,12 @@ class LocalHandler(BaseHTTPRequestHandler):
                         error_response = (400, "The model upload was incomplete.")
                     else:
                         model.write_bytes(content)
-                        report = self.server.store.cad.worker().inspect(model)
+                        if path == "/api/models/adapt":
+                            if hashlib.sha256(content).hexdigest() != self.headers.get("X-Source-SHA256"):
+                                raise ValueError("Preview the same file before you adapt it.")
+                            report = self.server.projects.import_solid(model, name)
+                        else:
+                            report = self.server.store.cad.worker().inspect(model)
             except CadWorkerError as exc:
                 error_response = (422, str(exc))
             except (OSError, ValueError):
@@ -1142,7 +1152,10 @@ class LocalHandler(BaseHTTPRequestHandler):
             if error_response is not None:
                 self._error(*error_response)
                 return
-            self._json(200, {**report, "source_sha256": hashlib.sha256(content).hexdigest()})
+            if path == "/api/models/adapt":
+                self._json(201, report)
+            else:
+                self._json(200, {**report, "source_sha256": hashlib.sha256(content).hexdigest()})
         elif path == "/api/jobs":
             if self.headers.get("Content-Type") != "application/octet-stream":
                 self._error(415, "Use a binary CAD model upload")

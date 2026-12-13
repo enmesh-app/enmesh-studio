@@ -282,7 +282,7 @@
             <div class="view-toolbar"><strong id="modelViewLabel">Model view</strong><label class="select-wrap"><span class="sr">View angle</span><select id="viewAngle" aria-label="View angle"><option value="review" hidden>Reviewed views</option><option value="iso">Isometric</option><option value="top">Top</option><option value="front">Front</option></select></label></div>
             <div id="geometry"><div class="preview-empty muted">A preview appears after you create or import a model.</div></div>
           </div>
-          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStl" class="secondary hidden">Download STL</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
+          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="originalFile" class="secondary hidden">Download original</a><button id="adaptRevision" class="secondary maker-only hidden">Adapt revision</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStl" class="secondary hidden">Download STL</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
         </div>
       </section>
       <section id="manualCard" class="card hidden" aria-labelledby="manualTitle">
@@ -305,7 +305,10 @@
       </section>
       <section class="card hidden" id="importCard" aria-labelledby="prepareHeading">
         <h2 id="prepareHeading">Import a SolidCraft or STEP model</h2>
-        <div class="cardbody"><form id="uploadForm" class="maker-only"><div class="field"><label for="model">SolidCraft or STEP model</label><input id="model" type="file" accept=".sc,.step,.stp" required></div><button type="submit" id="previewImport" class="secondary">Preview model</button></form><div id="notice" role="status" aria-live="polite"></div></div>
+        <div class="cardbody"><form id="uploadForm" class="maker-only"><div class="field"><label for="model">SolidCraft or STEP model</label><input id="model" type="file" accept=".sc,.step,.stp" required></div><button type="submit" id="previewImport" class="secondary">Preview model</button></form>
+          <p class="hint">Studio can add and cut material on one closed solid. STEP has no editable sketch history. SC keeps the original features in a copy. Use a single part from an assembly. Mesh files need conversion to a solid first.</p>
+          <button type="button" id="adaptImport" class="primary maker-only hidden">Keep original and adapt</button>
+          <div id="notice" role="status" aria-live="polite"></div></div>
       </section>
       <section class="card hidden" id="sliceSetup" aria-labelledby="sliceSetupHeading">
         <h2 id="sliceSetupHeading">Slice setup</h2>
@@ -333,13 +336,19 @@
   </div>
   <div class="cad-grid">
     <section>
-      <h3>Start from</h3>
+      <label>Variant name<input id="cadVariant" maxlength="60" placeholder="Optional"></label>
+      <p id="cadBase"></p>
+      <h3 id="cadFrom">Start from</h3>
       <select aria-label="Template" id="cadTemplate">
         <option value="blank">Blank polygon</option><option value="plate">Mounting plate</option>
         <option value="tray">Open enclosure</option><option value="adapter">Stepped adapter</option>
         <option value="fit">Fit test strip</option><option value="jig">Drill guide</option>
       </select>
       <button id="cadApply">Load template</button>
+      <h3>Hardware edits</h3>
+      <div class="cad-row"><select aria-label="Hardware edit" id="cadEdit">
+        <option value="cutout">Cutout</option><option value="mount">Mounting hole</option><option value="boss">Boss</option><option value="pocket">Pocket</option>
+      </select><button id="cadInsert">Insert</button></div>
       <h3>Features</h3>
       <div id="cadList"></div>
       <div class="cad-row"><select id="cadShape" aria-label="New profile"><option>Rectangle</option><option>Circle</option><option>Polygon</option></select>
@@ -712,6 +721,7 @@
     setPreviewStatus();
     sourceEpoch++;
     activeSource = null;
+    for(const id of ['adaptRevision','adaptImport','originalFile']) document.getElementById(id).classList.add('hidden');
     setAssembly(null);
     showSliceSetup(false);
     lastMeasurements = null;
@@ -1064,6 +1074,12 @@
     const revisions = Array.isArray(project.revisions) ? project.revisions : [];
     selectedRevision = revisions.find(revision => revision.id === preferredRevision) || revisions.at(-1) || null;
     const manual = selectedRevision?.manual;
+    const original=revisions.find(r=>r.origin==='import');
+    const download=document.getElementById('originalFile');
+    download.classList.toggle('hidden',!original);
+    if(original) download.href='/api/projects/'+project.id+'/revisions/'+original.id+'/original';
+    document.getElementById('adaptImport').classList.add('hidden');
+    document.getElementById('adaptRevision').classList.toggle('hidden',!canMake || !selectedRevision?.source_sha256);
     if (canMake) {
       const drawing = manual || (!selectedRevision && !assistantConfigured && !messages.length);
       chooseMode(drawing ? 'manual' : 'describe', false);
@@ -1098,7 +1114,8 @@
       revisionSelect.append(new Option('No revision yet', ''));
       revisionSelect.disabled = true;
     } else {
-      revisions.forEach((revision, index) => revisionSelect.append(new Option(`Revision ${index + 1}`, revision.id)));
+      revisions.forEach((revision, index) => revisionSelect.append(new Option(`Revision ${index + 1}` +
+        (revision.manual?.variant?' · '+revision.manual.variant:revision.origin==='import'?' · Original':''), revision.id)));
       revisionSelect.disabled = false;
     }
     sendButton.textContent = selectedRevision ? 'Preview revision' : 'Create preview';
@@ -1112,6 +1129,7 @@
     const designName = project.name && project.name !== 'Untitled design' ? project.name : (featureName || 'Untitled design').replace(/([a-z])([A-Z])/g, '$1 $2');
     sourceName.textContent = selectedRevision ? `Revision ${revisions.indexOf(selectedRevision) + 1}` : 'Sketch a part, describe it with AI, or import a model.';
     if (workbenchTitle) workbenchTitle.textContent = selectedRevision ? designName : 'New design';
+    if(manual?.variant) sourceName.textContent+=' · '+manual.variant;
     if (selectedRevision?.origin === 'desktop') sourceName.textContent += ' · Desktop edit';
     bookmark(project.id, selectedRevision?.id);
     setAssembly(null);
@@ -1557,7 +1575,9 @@
       evidenceNode.replaceChildren();
       document.getElementById('reviewCard').classList.add('hidden');
       document.getElementById('evidenceCard').classList.add('hidden');
-      noticeNode.textContent = 'Review the model, then slice it.';
+      const single=result.measurements?.solid_count===1 && result.measurements.closed===true;
+      document.getElementById('adaptImport').classList.toggle('hidden',!canMake || !single);
+      noticeNode.textContent = single?'Review the model. Adapt a copy or prepare a slice.':'Adaptation needs one closed solid. You can still review the import.';
     } catch (error) { noticeNode.textContent = error.message; }
     finally { button.disabled = !canMake; }
   };
@@ -1942,7 +1962,36 @@
     }
   });
   document.getElementById('openManual').onclick = () => {
-    if (canMake && !watchingRun) editor.open(selectedRevision?.manual, selectedRevision?.id || currentProject?.id || 'new');
+    if (canMake && !watchingRun) editor.open(selectedRevision?.manual, selectedRevision?.id || currentProject?.id || 'new',
+      currentProject?.revisions.find(r=>r.id===selectedRevision?.manual?.base?.revision)?.measurements);
+  };
+  function adaptRevision(){
+    if(!canMake || !selectedRevision || watchingRun) return;
+    const {id,source_sha256,measurements:m}=selectedRevision;
+    const [x,y,z]=m.bbox_min_mm||[0,0,0], [w,h,d]=m.bbox_mm||[10,10,5];
+    const pos=n=>Number(n.toFixed(3));
+    const draft={version:1, name:currentProject.name || 'Adapted part', variant:'Fit '+currentProject.revisions.length,
+      base:{project:currentProject.id,revision:id,sha256:source_sha256}, variables:{},
+      features:[{plane:'XY',operation:'cut',shape:'rectangle',x:pos(x+w/2),y:pos(y+h/2),
+        offset:pos(z),depth:pos(d),width:pos(Math.min(w/3,12)),height:pos(Math.min(h/3,6)),enabled:true}]};
+    editor.open(draft,'adapt-'+id,m);
+  }
+  document.getElementById('adaptRevision').onclick=adaptRevision;
+  document.getElementById('adaptImport').onclick=async event=>{
+    if(!canMake || !importedFile || activeSource?.kind!=='import' || watchingRun) return;
+    const epoch=sourceEpoch, file=importedFile, button=event.currentTarget;
+    button.disabled=true;
+    try{
+      const project=await request('/api/models/adapt',{method:'POST',body:file,
+        headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(file.name),
+                 'X-Source-SHA256':activeSource.sha256}});
+      if(epoch!==sourceEpoch) return;
+      importedFile=null;
+      renderProject(project);
+      refreshProjects().catch(error=>{noticeNode.textContent=error.message;});
+      adaptRevision();
+    }catch(error){noticeNode.textContent=error.message;}
+    finally{button.disabled=false;}
   };
   initialize();
 })();

@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
+import tempfile
 from pathlib import Path
 
 from .cad_worker import SolidCraftWorker
@@ -18,17 +20,30 @@ COMMON = {"shape", "operation", "plane", "x", "y", "offset", "depth", "enabled"}
 
 def compile_design(design: dict) -> str:
     """Resolve named dimensions and optional signed offsets. Never evaluate user code."""
-    if (not isinstance(design, dict) or set(design) != {"version", "name", "variables", "features"}
+    if (not isinstance(design, dict) or set(design) - {"variant", "base"} != {"version", "name", "variables", "features"}
             or type(design["version"]) is not int or design["version"] != 1):
         raise ValueError("Provide a version 1 design.")
     name = design["name"]
     if not isinstance(name, str) or not name.strip() or not name.isprintable() or len(name) > 80:
         raise ValueError("Give this design a name of 1 to 80 characters.")
+    if "variant" in design:
+        variant = design["variant"]
+        if not isinstance(variant, str) or not variant.strip() or not variant.isprintable() or len(variant) > 60:
+            raise ValueError("Give the variant a name of 1 to 60 characters.")
+    prefix = ""
+    if "base" in design:
+        base = design["base"]
+        if (not isinstance(base, dict) or set(base) != {"project", "revision", "sha256"}
+                or any(not isinstance(base[k], str) or not re.fullmatch(pattern, base[k])
+                       for k, pattern in (("project", r"[0-9a-f]{32}"), ("revision", r"[0-9a-f]{32}"),
+                                          ("sha256", r"[0-9a-f]{64}")))):
+            raise ValueError("Choose a valid source revision.")
+        prefix = "Edit" + base["sha256"][:12]
     features = design["features"]
     if not isinstance(features, list) or not 1 <= len(features) <= 32:
         raise ValueError("Use 1 to 32 features.")
     dimensions = Dimensions(design["variables"], features)
-    commands = []
+    commands = [{"command": "inspect.center_of_mass", "params": {}}] if prefix else []
     vertices = 0
     for index, feature in enumerate(features, 1):
         label = f"Feature {index}"
@@ -39,7 +54,9 @@ def compile_design(design: dict) -> str:
             hardware = feature["hardware"]
             if not isinstance(hardware, str) or not hardware.isprintable() or len(hardware) > 120:
                 raise ValueError(f"{label} needs a valid hardware name.")
-        optional = {"hardware", "ref", "revolve"}
+        if "basis" in feature and feature["basis"] != "measured":
+            raise ValueError("Choose estimated or measured dimensions.")
+        optional = {"hardware", "ref", "revolve", "basis"}
         if shape == "rectangle":
             optional.update(("edge", "corner", "wall"))
         if shape == "circle" and feature.get("operation") == "cut":
@@ -80,6 +97,8 @@ def compile_design(design: dict) -> str:
                 outline.append([resolve(point[0], "vertex X") + x, resolve(point[1], "vertex Y") + y])
             _simple_polygon(outline, label)
             draw, params = "sketch.line", {"points": outline, "closed": True}
+        if prefix and ("corner" in feature or "wall" in feature):
+            raise ValueError("Use corner finishes and shells on a new part.")
         extras = []
         if "edge" in feature or "corner" in feature:
             edge = feature.get("edge")
@@ -115,7 +134,7 @@ def compile_design(design: dict) -> str:
             if operation == "cut":
                 raise ValueError("The first active feature must add material.")
             operation = "new"
-        solid = {"operation": operation, "name": f"{operation.title()}{index}"}
+        solid = {"operation": operation, "name": f"{prefix}{operation.title()}{index}"}
         if "revolve" in feature:
             axis = feature["revolve"]
             if axis not in ("x", "y") or extras or offset != 0:
@@ -127,14 +146,14 @@ def compile_design(design: dict) -> str:
             tool = "solid.extrude"
         commands.extend([
             {"command": "sketch.create", "params": {"plane": feature["plane"], "offset": offset,
-                                                     "name": f"Profile{index}"}},
+                                                     "name": f"{prefix}Profile{index}"}},
             {"command": draw, "params": params},
             {"command": "sketch.finish", "params": {}},
             {"command": tool, "params": solid},
             *extras,
             {"command": "inspect.center_of_mass", "params": {}},
         ])
-    if not commands:
+    if len(commands) <= 1:
         raise ValueError("Enable a feature to build the part.")
     if len(commands) > MAX_COMMANDS:
         raise ValueError(f"This design needs {len(commands)} commands. Reduce the pattern or counterbores to fit {MAX_COMMANDS}.")
@@ -170,6 +189,12 @@ def inspect_features(design: dict, results: list) -> None:
     previous = 0.0
     program = json.loads(compile_design(design))["commands"]
     active = (row for cmd, row in zip(program, results) if cmd["command"] == "inspect.center_of_mass")
+    if "base" in design:
+        source = next(active)
+        previous = source.get("volume")
+        if (type(previous) not in (int, float) or not math.isfinite(previous) or previous <= 0
+                or source.get("skipped") or len(source.get("bodies", [])) != 1):
+            raise FeatureError("Choose one connected solid as the source.")
     for index, feature in enumerate(design["features"], 1):
         if not feature["enabled"]:
             continue
@@ -191,13 +216,21 @@ def inspect_features(design: dict, results: list) -> None:
         previous = volume
 
 
-def build_manual(*, design: dict, output: Path, worker: SolidCraftWorker, interactive: bool = False) -> dict:
+def build_manual(*, design: dict, output: Path, worker: SolidCraftWorker, interactive: bool = False,
+                 base: bytes | None = None) -> dict:
     try:
         program = compile_design(design)
     except ValueError as error:
         raise FeatureError(str(error)) from error
-    report = worker.build(program, None, output, [], inspect_results=lambda rows: inspect_features(design, rows),
-                          interactive=interactive)
+    with tempfile.TemporaryDirectory(prefix="studio-base-") as temp:
+        parent = None
+        if "base" in design:
+            if not base or hashlib.sha256(base).hexdigest() != design["base"]["sha256"]:
+                raise FeatureError("Restore the original revision before you edit this variant.")
+            parent = Path(temp) / "base.sc"
+            parent.write_bytes(base)
+        report = worker.build(program, parent, output, [], inspect_results=lambda rows: inspect_features(design, rows),
+                              interactive=interactive)
     m = report["measurements"]
     volume = m.get("volume_mm3")
     if (m.get("solid_count") != 1 or m.get("closed") is not True or type(volume) not in (float, int)

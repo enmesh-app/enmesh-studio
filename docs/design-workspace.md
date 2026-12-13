@@ -182,3 +182,41 @@ Imports, desktop edits and assistant revisions have no manual sketch history.
 Use Sketch to start a separate design from those views.
 For an assembly, import the file and select a body or the entire plate.
 Preparing a slice never starts a printer.
+
+## Adapt an existing part
+
+1. Select Import a model.
+2. Choose one closed SC or STEP solid.
+3. Select Preview model.
+4. Select Keep original and adapt.
+5. Name the variant.
+6. Move and size the first cutout.
+7. Review the result in Solid.
+8. Select Build and save revision.
+
+Studio stores the original file and a separate SC copy.
+Use Download original to recover the exact upload.
+STEP provides geometry without the original sketch history.
+SC retains the source features in the copy.
+The editor changes new features only.
+For an assembly, export one solid first.
+Convert a mesh to a solid before import.
+
+To start from a saved part, select its revision and choose Adapt revision.
+Add a pocket, a connector cutout, a mounting hole or a boss under Hardware edits.
+For a boss, set the plane offset so the cylinder touches the part.
+For a hole, choose the diameter and fit adjustment.
+The dashed box shows the source limits.
+The sketch shows your edits inside or outside that box.
+The solid view includes the source.
+
+A catalog pocket adds shared dimensions for width, height, depth and space per side.
+Replace estimates with your own measurements.
+Select Measured under Dimension source for that feature.
+Studio saves the dimensions and fit choices in each revision.
+
+To make a second variant, open an earlier revision and select Edit sketch.
+Change the variant name and dimensions.
+Save a new revision.
+Use the revision list to reopen either variant or export each one.
+Each variant rebuilds from its source, so a revised cut replaces the earlier cut.

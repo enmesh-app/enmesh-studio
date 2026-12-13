@@ -88,6 +88,31 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertFalse(self.server.preview_slot.locked())
         self.assertEqual(self.server.projects.list(), [])
 
+    def test_import_is_a_new_project_only_after_a_valid_build(self):
+        headers = {"Content-Type": "application/octet-stream", "X-File-Name": "case.stp",
+                   "X-Source-SHA256": hashlib.sha256(b"cad").hexdigest()}
+        def build(program, source, output, checks):
+            self.assertEqual(source.read_bytes(), b"cad")
+            for ext in ("sc", "step", "stl"):
+                (output / ("model." + ext)).write_bytes(ext.encode())
+            return {"measurements": {"volume_mm3": 100, "closed": True, "solid_count": 1}}
+        route = "/api/models/adapt"
+        with patch.object(self.server.projects.cad, "worker", return_value=self.worker):
+            self.assertEqual(self.request("POST", route, body=b"other", headers=headers)[0], 422)
+            self.worker.build.return_value = {"measurements": {"solid_count": 2}}
+            self.assertEqual(self.request("POST", route, body=b"cad", headers=headers)[0], 422)
+            self.assertFalse(self.server.projects.list())
+            self.worker.build.side_effect = build
+            status, project = self.request("POST", route, body=b"cad", headers=headers)
+        self.assertEqual(status, 201)
+        rid = project["revisions"][0]["id"]
+        path = f"/api/projects/{project['id']}/revisions/{rid}/"
+        self.assertEqual(self.request("GET", path+"original"), (200, b"cad"))
+        self.assertEqual(self.request("GET", path+"model"), (200, b"sc"))
+        _, model = self.server.projects.revision(project["id"], rid)
+        model.with_name("original.step").write_bytes(b"altered")
+        self.assertEqual(self.request("GET", path+"original")[0], 409)
+
     def test_import_preview_requires_maker_and_returns_measured_mesh(self):
         report = {"source_sha256": hashlib.sha256(b"cad").hexdigest(), "measurements": {"width_mm": 36},
                   "preview": {"points": [[0, 0, 0]], "faces": []}}
