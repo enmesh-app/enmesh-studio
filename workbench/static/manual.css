@@ -114,3 +114,16 @@
 }
 #cad #cadAxis:active { cursor:grabbing; background:#196291; }
 #cadSolid.editing { opacity:.42; }
+#fitDialog { width:min(700px,96vw); max-height:94dvh; padding:20px; color:#edf0f5; background:#14171f; color-scheme:dark; border:1px solid #384451; border-radius:14px; }
+#fitDialog::backdrop { background:#050b17ae; }
+#fitDialog [hidden] { display:none; }
+#fitDialog h2 { color:#bae6fd; margin:0; font-size:20px; }
+#fitDialog p, #fitDialog legend { font-size:14px; line-height:1.45; color:#cbd5e1; }
+#fitDialog label { color:#edf0f5; font-size:14px; display:block; margin:6px 0; }
+#fitDialog input:not([type=radio]), #fitDialog select { width:100%; display:block; padding:8px; background:#0e1218; color:inherit; border:1px solid #465972; border-radius:6px; }
+#fitDialog input[type=radio] { width:auto; }
+#fitDialog fieldset { min-width:0; margin:10px 0; border:1px solid #465972; }
+#fitDialog button { margin:6px 0; background:#243349; color:#edf0f5; }
+#fitDialog #fitInspect, #fitDialog #fitPrepare { color:#091222; background:#38bdf8; }
+.fit-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr)); gap:8px; }
+#fitPlot { width:100%; background:#0b1019; display:block; }

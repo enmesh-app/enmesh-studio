@@ -282,7 +282,7 @@
             <div class="view-toolbar"><strong id="modelViewLabel">Model view</strong><label class="select-wrap"><span class="sr">View angle</span><select id="viewAngle" aria-label="View angle"><option value="review" hidden>Reviewed views</option><option value="iso">Isometric</option><option value="top">Top</option><option value="front">Front</option></select></label></div>
             <div id="geometry"><div class="preview-empty muted">A preview appears after you create or import a model.</div></div>
           </div>
-          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="originalFile" class="secondary hidden">Download original</a><button id="adaptRevision" class="secondary maker-only hidden">Adapt revision</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStl" class="secondary hidden">Download STL</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
+          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="originalFile" class="secondary hidden">Download original</a><button id="openFit" class="secondary maker-only hidden">Fit and print review</button><button id="adaptRevision" class="secondary maker-only hidden">Adapt revision</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStl" class="secondary hidden">Download STL</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
         </div>
       </section>
       <section id="manualCard" class="card hidden" aria-labelledby="manualTitle">
@@ -430,6 +430,39 @@
   </div>
   <div class="cad-bar"><span role="status" id="cadMessage"></span><a href="/auth/login" hidden id="cadLogin" target="_blank" rel="noopener">Sign in again</a><button id="cadSave">Build and save revision</button></div>
 </dialog>
+<dialog id="fitDialog" aria-labelledby="fitTitle">
+  <form id="fitForm">
+    <div class="cad-bar"><h2 id="fitTitle">Fit and print review</h2><button type="button" id="fitClose">Close</button></div>
+    <p>Use the dimensions for your printer and material. These estimates leave your slice profile unchanged.</p>
+    <div class="fit-grid">
+      <label>Printer<input id="fitPrinter" required maxlength="120"></label>
+      <label>Material<input id="fitMaterial" required maxlength="120" placeholder="Enter material"></label>
+      <label>Nozzle · mm<input id="fitNozzle" required type="number" step="any" min="0.05" value="0.4"></label>
+      <label>Bed X · mm<input id="fitWidth" required type="number" step="any" min="1"></label>
+      <label>Bed Y · mm<input id="fitDepth" required type="number" step="any" min="1"></label>
+      <label>Build Z · mm<input id="fitHeight" required type="number" step="any" min="1"></label>
+      <label>Clearance · mm<input id="fitGap" required type="number" step="any" min="0" value="0.25"></label>
+      <label>Compare with<select id="fitProject"></select></label>
+    </div>
+    <fieldset id="fitControls" hidden>
+      <legend>Position the second part for comparison only</legend>
+      <label>Second revision<select id="fitRevision"></select></label>
+      <div class="fit-grid">
+        <label>X shift · mm<input id="fitX" type="number" step="any"></label>
+        <label>Y shift · mm<input id="fitY" type="number" step="any"></label>
+        <label>Z shift · mm<input id="fitZ" type="number" step="any"></label>
+      </div>
+      <button type="button" id="fitAlign">Center and stack with clearance</button>
+    </fieldset>
+    <button type="submit" id="fitInspect">Inspect fit</button>
+    <div id="fitView"><canvas id="fitPlot" width="640" height="230"></canvas></div>
+    <div id="fitReport" role="status"></div>
+  </form>
+  <label><input type="radio" id="fitFirst" name="part" checked> Blue · <span id="fitPart"></span></label>
+  <label id="fitSecond" hidden><input type="radio" name="part"> Orange · Second part</label>
+  <button id="fitPrepare" disabled>Prepare selected revision</button>
+</dialog>
+<script src="/readiness.js"></script>
 <script src="/solid-view.js"></script>
 <script src="/manual.js"></script>
 <script>
@@ -721,7 +754,7 @@
     setPreviewStatus();
     sourceEpoch++;
     activeSource = null;
-    for(const id of ['adaptRevision','adaptImport','originalFile']) document.getElementById(id).classList.add('hidden');
+    for(const id of ['openFit','adaptRevision','adaptImport','originalFile']) document.getElementById(id).classList.add('hidden');
     setAssembly(null);
     showSliceSetup(false);
     lastMeasurements = null;
@@ -1079,6 +1112,7 @@
     download.classList.toggle('hidden',!original);
     if(original) download.href='/api/projects/'+project.id+'/revisions/'+original.id+'/original';
     document.getElementById('adaptImport').classList.add('hidden');
+    document.getElementById('openFit').classList.toggle('hidden',!canMake || !selectedRevision?.source_sha256);
     document.getElementById('adaptRevision').classList.toggle('hidden',!canMake || !selectedRevision?.source_sha256);
     if (canMake) {
       const drawing = manual || (!selectedRevision && !assistantConfigured && !messages.length);
@@ -1469,6 +1503,7 @@
       download.textContent = 'Download G-code';
       download.href = '/api/jobs/' + job.id + '/gcode';
       actions.append(download);
+      if(job.source_revision && canMake) reviewDownload(actions,job,request);
       printbuddyAction(actions, job);
       reviewNode.append(actions);
       const artifact = review.artifact || {};
@@ -1992,6 +2027,16 @@
       adaptRevision();
     }catch(error){noticeNode.textContent=error.message;}
     finally{button.disabled=false;}
+  };
+  const fitReview=createFitReview(request,(project,rid)=>{
+    if(!canMake || watchingRun) return;
+    clearActive();
+    renderProject(project,rid);
+    showSliceSetup(true);
+  });
+  document.getElementById('openFit').onclick=()=>{
+    if(canMake && !watchingRun && selectedRevision)
+      fitReview(currentProject,selectedRevision,profileSelect.selectedOptions[0]?.textContent);
   };
   initialize();
 })();

@@ -26,6 +26,7 @@ from .desktop_exchange import DesktopExchange
 from .enmesh_hub import EnmeshHub, EnmeshHubError, EnmeshHubRejected
 from .manyfold import Manyfold, ManyfoldError
 from .manual import FeatureError, build_manual
+from .readiness import preflight, reviewed_slice
 from .pipeline import PipelineError, export_stl, run_job
 from .printbuddy import Printbuddy, PrintbuddyError, PrintbuddyPending
 from .profile_store import ProfileStore
@@ -548,7 +549,7 @@ class LocalHandler(BaseHTTPRequestHandler):
         if path == "/":
             html = STATIC_HTML.read_text(encoding="utf-8").replace("__APP_NAME__", APP_NAME)
             self._response(200, html.encode(), "text/html; charset=utf-8")
-        elif path in ("/manual.js", "/solid-view.js", "/manual.css", "/hardware.json"):
+        elif path in ("/manual.js", "/readiness.js", "/solid-view.js", "/manual.css", "/hardware.json"):
             content_type = {".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
             asset = STATIC_HTML.with_name(path[1:])
             self._response(200, asset.read_bytes(), content_type[asset.suffix] + "; charset=utf-8")
@@ -1076,6 +1077,24 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._json(202, job)
             except FileNotFoundError:
                 self._error(404, "Revision not found")
+            except ValueError as exc:
+                self._error(400, str(exc))
+        elif path in ("/api/readiness", "/api/review-export"):
+            try:
+                request = self._json_body()
+                if not self.server.preview_slot.acquire(blocking=False):
+                    self._error(503, "A geometry review is in progress. Try again shortly.")
+                    return
+                try:
+                    if path == "/api/readiness":
+                        report = preflight(self.server.projects, request)
+                    else:
+                        report = reviewed_slice(self.server.store, self.server.projects, request)
+                finally:
+                    self.server.preview_slot.release()
+                self._json(200, report)
+            except (OSError, KeyError, CadWorkerError):
+                self._error(422, "Reopen the saved part or prepare a new slice.")
             except ValueError as exc:
                 self._error(400, str(exc))
         elif path == "/api/manual/preview":
