@@ -222,7 +222,8 @@ class JobStore:
                 return path
         return directory / "source.sc"
 
-    def create(self, file_name: str, source_bytes: bytes, profile_id: str, *, source_revision: dict | None = None, mesh_bytes: bytes | None = None) -> dict:
+    def create(self, file_name: str, source_bytes: bytes, profile_id: str, *, source_revision: dict | None = None, mesh_bytes: bytes | None = None,
+               selection: str | None = None) -> dict:
         if (
             not isinstance(file_name, str)
             or len(file_name) > 255
@@ -234,6 +235,8 @@ class JobStore:
             raise ValueError("The model is empty or exceeds 32 MiB")
         if mesh_bytes is not None and (not mesh_bytes or len(mesh_bytes) > 64 * 1024 * 1024):
             raise ValueError("The inspected mesh is empty or too large")
+        if selection is not None and (mesh_bytes is not None or not re.fullmatch(r"plate|body:[1-9][0-9]{0,2}", selection)):
+            raise ValueError("Choose a body or plate from the imported model.")
         source_filename = self._normalized_source_name(file_name)
         identifier = uuid.uuid4().hex
         with self.profile_settings.lock:
@@ -268,6 +271,8 @@ class JobStore:
             "updated_at": _timestamp(),
             "source_sha256": hashlib.sha256(source_bytes).hexdigest(),
         }
+        if selection is not None:
+            job["selection"] = selection
         if source_revision is not None:
             job["source_revision"] = source_revision
         if mesh_bytes is not None:
@@ -310,7 +315,13 @@ class JobStore:
                 raise ValueError("The source no longer matches the submitted document.")
             mesh = path / "source.stl"
             if not job.get("mesh_sha256"):
-                self.cad.worker(job.get("cad_backend", "local")).export_mesh(source, mesh)
+                worker = self.cad.worker(job.get("cad_backend", "local"))
+                if "selection" in job:
+                    report = worker.export_mesh(source, mesh, selection=job["selection"])
+                    job["selection_name"] = next((body["name"] for body in report["bodies"]
+                                                  if body["id"] == job["selection"]), "Entire plate")
+                else:
+                    worker.export_mesh(source, mesh)
                 job["mesh_sha256"] = hashlib.sha256(mesh.read_bytes()).hexdigest()
                 with self.lock:
                     _write_json(path / "job.json", job)
@@ -1106,7 +1117,14 @@ class LocalHandler(BaseHTTPRequestHandler):
             name = unquote(self.headers.get("X-File-Name", ""))
             profile_id = self.headers.get("X-Profile-Id", "")
             try:
-                job = self.server.store.create(name, self.rfile.read(size), profile_id)
+                content = self.rfile.read(size)
+                selection = self.headers.get("X-CAD-Selection")
+                if len(content) != size:
+                    raise ValueError("The model upload was incomplete.")
+                if selection is not None and (len(self.headers.get_all("X-CAD-Selection")) != 1
+                        or self.headers.get("X-Source-SHA256") != hashlib.sha256(content).hexdigest()):
+                    raise ValueError("Preview this document again before you select a body or plate.")
+                job = self.server.store.create(name, content, profile_id, selection=selection)
             except ValueError as exc:
                 self._error(400, str(exc))
                 return

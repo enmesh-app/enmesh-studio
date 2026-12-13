@@ -117,14 +117,22 @@ class HostedSolidCraft(SolidCraftWorker):
         encoded, fmt = self._parent_payload(parent)
         return self._request({"operation": "inspect", "parent": encoded, "parent_format": fmt})["report"]
 
-    def export_mesh(self, parent: Path, output: Path) -> dict:
+    def export_mesh(self, parent: Path, output: Path, *, selection: str | None = None) -> dict:
         encoded, fmt = self._parent_payload(parent)
-        answer = self._request({"operation": "inspect", "parent": encoded, "parent_format": fmt})
+        payload = {"operation": "inspect", "parent": encoded, "parent_format": fmt}
+        if selection is not None:
+            payload["selection"] = selection
+        answer = self._request(payload)
+        report = answer.get("report")
+        if not isinstance(report, dict) or report.get("selection") != selection:
+            raise CadWorkerError("Hosted CAD did not confirm the selected body or plate.")
+        if selection is None and len(report.get("bodies", [])) > 1:
+            raise CadWorkerError("Choose a body or plate before slicing an assembly.")
         try:
             mesh = base64.b64decode(answer["mesh"], validate=True)
         except (KeyError, ValueError) as error:
             raise CadWorkerError("CAD inspector returned an invalid mesh") from error
-        if len(mesh) > MAX_DOCUMENT:
+        if not mesh or len(mesh) > MAX_DOCUMENT:
             raise CadWorkerError("CAD inspector mesh exceeds 32 MiB")
         target = Path(output)
         target.parent.mkdir(parents=True, exist_ok=True)

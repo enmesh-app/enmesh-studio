@@ -6,6 +6,7 @@ import json
 import math
 import os
 import struct
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -83,6 +84,51 @@ class ValidationTests(unittest.TestCase):
         self.assertNotIn("OPENAI_API_KEY", captured["env"])
         self.assertNotIn("TYPESAFE_API_KEY", captured["env"])
         self.assertNotEqual(Path(captured["cwd"]).resolve(), Path.cwd().resolve())
+
+    def test_assembly_inspection_and_selection_without_cli(self):
+        box = {"closed": True, "volume_mm3": 1, "bbox": {"min": [0, 0, 0], "max": [1, 1, 1]}}
+        bodies = [dict(box, name="Base"), dict(box, name="Lid", volume_mm3=2,
+                                              bbox={"min": [5, 0, 0], "max": [7, 1, 1]})]
+        worker = SolidCraftWorker()
+        worker._version = "test"
+        calls = []
+
+        def run(args, *, cwd):
+            if args[0] == "eval":
+                return subprocess.CompletedProcess(args, 0, json.dumps({"body_count": 2, "bodies": bodies}))
+            x = 0
+            if "--out" in args:
+                output = Path(args[args.index("--out") + 1])
+            else:
+                command, = json.loads(Path(args[1]).read_text())["commands"]
+                calls.append(command)
+                output = cwd / command["params"]["path"]
+                x = 5
+            output.write_bytes(struct.pack("<80sI12fH", b"", 1, 0, 0, 1, x, 0, 0, 7, 0, 0, 6, 1, 1, 0))
+            return subprocess.CompletedProcess(args, 0)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(worker, "_run_cli", side_effect=run):
+            source, mesh = Path(tmp) / "model.sc", Path(tmp) / "part.stl"
+            source.write_bytes(b"fixture")
+            report = worker.inspect(source)
+            self.assertEqual([b["name"] for b in report["bodies"]], ["Base", "Lid"])
+            self.assertEqual(report["bodies"][1]["measurements"]["width_mm"], 2)
+            self.assertEqual(report["measurements"]["bbox_mm"], [7, 1, 1])
+            for selection in (None, "body:3", "body:0", "Lid", ""):
+                with self.subTest(selection=selection), self.assertRaises(CadWorkerError):
+                    worker.export_mesh(source, mesh, selection=selection)
+                self.assertFalse(mesh.exists())
+            selected = worker.export_mesh(source, mesh, selection="body:2")
+            self.assertEqual(calls, [{"command": "file.export", "params": {"path": "selected.stl", "bodies": ["Lid"]}}])
+            self.assertEqual(selected["measurements"]["volume_mm3"], 2)
+            self.assertEqual(struct.unpack_from("<f", mesh.read_bytes(), 96)[0], 5)
+            plate = worker.export_mesh(source, mesh, selection="plate")
+            self.assertEqual(plate["measurements"]["solid_count"], 2)
+            self.assertEqual(struct.unpack_from("<f", mesh.read_bytes(), 96)[0], 0)
+            for invalid in ({"name": "Base"}, {"closed": False}, {"volume_mm3": math.nan},
+                            {"bbox": {"min": [0, 0, 0], "max": [1, 1, math.inf]}}):
+                with self.subTest(invalid=invalid), patch.dict(bodies[1], invalid), self.assertRaises(CadWorkerError):
+                    worker.export_mesh(source, mesh, selection="body:1")
 
     def test_dense_stl_triggers_coarse_fallback_without_render_budget_error(self) -> None:
         header = b"\x00" * 80
@@ -219,6 +265,17 @@ class LiveSolidCraftWorkerTests(unittest.TestCase):
             }
             with self.assertRaisesRegex(CadWorkerError, "Expected one final solid, found 2"):
                 LIVE_WORKER.build(json.dumps(multi_script), None, multi_out, [])
+            LIVE_WORKER.build(json.dumps(multi_script), None, multi_out, [], selection="plate")
+            model, mesh = multi_out / "model.sc", multi_out / "selected.stl"
+            report = LIVE_WORKER.inspect(model)
+            self.assertEqual(len(report["bodies"]), 2)
+            with self.assertRaises(CadWorkerError):
+                LIVE_WORKER.export_mesh(model, mesh)
+            self.assertFalse(mesh.exists())
+            for selection, expected_min in (("body:2", 35), ("plate", 0)):
+                LIVE_WORKER.export_mesh(model, mesh, selection=selection)
+                vertices = [x[i] for x in struct.iter_unpack("<12fH", mesh.read_bytes()[84:]) for i in (3, 6, 9)]
+                self.assertEqual((min(vertices), max(vertices)), (expected_min, 45))
 
 
 if __name__ == "__main__":

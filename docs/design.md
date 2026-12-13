@@ -14,7 +14,23 @@ The [conversational SolidCraft guide](conversational-cad.md) describes the inter
 
 If a maker asks for a `60 x 24 x 4 mm` mounting plate with two `4 mm` through-holes, Studio creates a parametric `.sc` document. Studio also exports `.step` and `.stl` files and displays interactive measured previews. Uploading an external `.sc` or `.step` model remains available in the Import tab.
 
-Only closed single solids (`body_count == 1`) pass inspection. The server enforces `viewer` vs `maker` access rules on every route.
+## Slice an assembly
+
+Each body needs a unique name, a closed surface and a positive volume.
+The preview shows the entire assembly.
+Only a maker can import a model or start a slice.
+
+1. Import the document and select Preview model.
+2. Select Prepare slice.
+3. Under Parts to slice, select a body to see its dimensions and volume.
+4. To slice all bodies together, select Entire plate.
+5. Review the spacing and bed contact before you slice the plate.
+6. Select a profile and click Slice selection.
+
+Plate export keeps the relative positions of the bodies.
+Studio does not arrange the parts or move each body to the bed.
+A retry uses the same selection and mesh.
+The [CAD worker guide](cad-worker.md#use-an-external-mcp-client) describes assembly imports and exports for external clients.
 
 ## Access for a shared installation
 

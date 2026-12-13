@@ -269,6 +269,43 @@ def _parse_stl_triangles(data: bytes, *, max_facets: int = MAX_MEASUREMENT_FACET
     return triangles
 
 
+def _bounds(bodies: list[dict]) -> tuple[list, list]:
+    return ([min(b["bbox"]["min"][axis] for b in bodies) for axis in range(3)],
+            [max(b["bbox"]["max"][axis] for b in bodies) for axis in range(3)])
+
+
+def _measure(bodies: list[dict]) -> dict:
+    def finite(value):
+        return type(value) in (float, int) and abs(value) < 1e100
+
+    for body in bodies:
+        bbox = body.get("bbox")
+        if (body.get("closed") is not True or not finite(body.get("volume_mm3")) or body["volume_mm3"] <= 0
+                or not finite(body.get("area_mm2", 0)) or body.get("area_mm2", 0) < 0
+                or type(body.get("faces", 0)) is not int or body.get("faces", 0) < 0):
+            raise CadWorkerError("Final solid is open, invalid, or empty.")
+        if (not isinstance(bbox, dict)
+                or any(not isinstance(v, list) or len(v) != 3 or not all(map(finite, v))
+                       for v in (bbox.get("min"), bbox.get("max")))
+                or any(a >= b for a, b in zip(bbox["min"], bbox["max"]))):
+            raise CadWorkerError("SolidCraft body did not report bounding dimensions")
+    bmin, bmax = _bounds(bodies)
+    width, depth, height = (b - a for a, b in zip(bmin, bmax))
+    return {
+        "width_mm": round(width, 3),
+        "depth_mm": round(depth, 3),
+        "height_mm": round(height, 3),
+        "bbox_mm": [round(width, 3), round(depth, 3), round(height, 3)],
+        "bbox_min_mm": [round(float(v), 4) for v in bmin],
+        "bbox_max_mm": [round(float(v), 4) for v in bmax],
+        "volume_mm3": round(sum(b["volume_mm3"] for b in bodies), 3),
+        "area_mm2": round(sum(b.get("area_mm2", 0) for b in bodies), 3),
+        "faces": sum(b.get("faces", 0) for b in bodies),
+        "closed": True,
+        "solid_count": len(bodies),
+    }
+
+
 class SolidCraftWorker:
     """Execute headless SolidCraft builds, inspections, and STL exports."""
 
@@ -359,12 +396,17 @@ class SolidCraftWorker:
                 )
 
         bodies = data.get("bodies") or []
-        body_count = data.get("body_count", len(bodies))
-        if body_count != 1 or len(bodies) != 1 or not isinstance(bodies[0], dict):
-            raise CadWorkerError(f"Expected one final solid, found {body_count}.")
-        body = bodies[0]
-        if body.get("closed") is not True or not isinstance(body.get("volume_mm3"), (int, float)) or body["volume_mm3"] <= 0:
-            raise CadWorkerError("Final solid is open, invalid, or empty.")
+        if (not isinstance(bodies, list) or not 1 <= len(bodies) <= MAX_COMMANDS
+                or data.get("body_count", len(bodies)) != len(bodies)):
+            raise CadWorkerError("SolidCraft returned an invalid body count.")
+        names = set()
+        for body in bodies:
+            if not isinstance(body, dict):
+                raise CadWorkerError("SolidCraft returned an invalid body.")
+            name = body.get("name")
+            if not isinstance(name, str) or not name.strip() or len(name) > 256 or name in names:
+                raise CadWorkerError("Each body needs a unique name.")
+            names.add(name)
         return data
 
     def _build_preview(self, doc_path: Path, stl_bytes: bytes, bbox_min: list[float], bbox_max: list[float],
@@ -398,34 +440,45 @@ class SolidCraftWorker:
             triangles = _parse_stl_triangles(stl_bytes)
         return _decimate_preview(triangles, bbox_min, bbox_max)
 
-    def _build_report(self, doc_path: Path, stl_path: Path, checks: list[dict], temp_dir: Path) -> dict[str, Any]:
+    def _build_report(self, doc_path: Path, stl_path: Path, checks: list[dict], temp_dir: Path,
+                      *, selection: str | None = None, inspect_only: bool = False) -> dict[str, Any]:
         eval_data = self._eval_document(doc_path, cwd=temp_dir)
-        body = eval_data["bodies"][0]
-        bbox = body.get("bbox") or {}
-        bmin = bbox.get("min")
-        bmax = bbox.get("max")
-        if (not isinstance(bmin, list) or not isinstance(bmax, list)
-                or len(bmin) != 3 or len(bmax) != 3):
-            raise CadWorkerError("SolidCraft body did not report bounding dimensions")
-        width = max(0.0, float(bmax[0]) - float(bmin[0]))
-        depth = max(0.0, float(bmax[1]) - float(bmin[1]))
-        height = max(0.0, float(bmax[2]) - float(bmin[2]))
-        measurements = {
-            "width_mm": round(width, 3),
-            "depth_mm": round(depth, 3),
-            "height_mm": round(height, 3),
-            "bbox_mm": [round(width, 3), round(depth, 3), round(height, 3)],
-            "bbox_min_mm": [round(float(v), 4) for v in bmin],
-            "bbox_max_mm": [round(float(v), 4) for v in bmax],
-            "volume_mm3": round(float(body["volume_mm3"]), 3),
-            "area_mm2": round(float(body.get("area_mm2", 0.0)), 3),
-            "faces": int(body.get("faces", 0)),
-            "closed": True,
-            "solid_count": 1,
-        }
-
+        bodies = eval_data["bodies"]
+        items = [{"id": f"body:{i}", "name": body["name"], "measurements": _measure([body])}
+                 for i, body in enumerate(bodies, 1)]
+        selected = bodies
+        if selection is None and len(bodies) > 1 and not inspect_only:
+            raise CadWorkerError(f"Expected one final solid, found {len(bodies)}. Choose a body or plate.")
+        if selection not in (None, "plate"):
+            selected = [body for body, item in zip(bodies, items) if item["id"] == selection]
+            if len(selected) != 1:
+                raise CadWorkerError("Choose a body from this document or the entire plate.")
+            # Only the worker can issue file.export. Never accept a path from a client.
+            script = temp_dir / "select.json"
+            selected_stl = temp_dir / "selected.stl"
+            script.write_text(json.dumps({"commands": [{"command": "file.export", "params": {
+                "path": selected_stl.name, "bodies": [selected[0]["name"]]
+            }}]}))
+            result = self._run_cli(["run", str(script), "--in", str(doc_path), "--quiet"], cwd=temp_dir)
+            if result.returncode or not selected_stl.is_file() or selected_stl.is_symlink():
+                raise CadWorkerError("SolidCraft could not export the selected body.")
+            selected_stl.replace(stl_path)
+        elif not stl_path.exists():
+            result = self._run_cli(["run", "--in", str(doc_path), "--out", str(stl_path), "--quiet"], cwd=temp_dir)
+            if result.returncode or not stl_path.is_file():
+                detail = _sanitize_error((result.stderr or result.stdout).strip())
+                raise CadWorkerError(f"CAD inspect failed: {detail}" if detail else "CAD inspect failed")
+        if not 0 < stl_path.stat().st_size <= MAX_DOCUMENT:
+            raise CadWorkerError("CAD inspector mesh is empty or exceeds 32 MiB")
+        measurements = _measure(selected)
+        bmin, bmax = _bounds(selected)
         stl_bytes = stl_path.read_bytes()
-        preview = self._build_preview(doc_path, stl_bytes, bmin, bmax, temp_dir)
+        if len(selected) != len(bodies):
+            # A coarse export of the original document would reintroduce the other bodies.
+            facets = _parse_stl_triangles(stl_bytes)
+            preview = _triangles_to_preview(facets) or _decimate_preview(facets, bmin, bmax)
+        else:
+            preview = self._build_preview(doc_path, stl_bytes, bmin, bmax, temp_dir)
         needs_probes = any(
             isinstance(item, dict) and item.get("kind") in ("material_span", "void_span")
             for item in checks
@@ -466,7 +519,7 @@ class SolidCraftWorker:
         ]
 
         active_features = [f["name"] for f in features if not f.get("suppressed")]
-        final_feature = active_features[-1] if active_features else str(body.get("name", "Body1"))
+        final_feature = active_features[-1] if active_features else selected[0]["name"]
         if not features:
             # Imported STEP/STP files have a single body with an empty timeline.
             features.append({
@@ -482,6 +535,8 @@ class SolidCraftWorker:
         )
         version = self._version or self.check_ready()
         return {
+            "bodies": items,
+            "selection": selection,
             "measurements": measurements,
             "preview": preview,
             "final_feature": final_feature,
@@ -493,41 +548,35 @@ class SolidCraftWorker:
         }
 
     def inspect(self, parent: Path) -> dict[str, Any]:
+        return self.inspect_document(parent)
+
+    def inspect_document(self, parent: Path, *, single_mesh: Path | None = None) -> dict[str, Any]:
+        """Return the assembly report and optionally include a mesh for single solids."""
+        return self._inspect(parent, single_mesh, None, inspect_only=True)
+
+    def export_mesh(self, parent: Path, output: Path, *, selection: str | None = None) -> dict[str, Any]:
+        return self._inspect(parent, Path(output), selection)
+
+    def _inspect(self, parent: Path, target: Path | None, selection: str | None,
+                 *, inspect_only: bool = False) -> dict[str, Any]:
         source = self._validate_document(parent)
         with tempfile.TemporaryDirectory(prefix="enmesh-sc-inspect-") as temp:
             root = Path(temp)
             staged = root / ("input" + source.suffix.lower())
             stl = root / "model.stl"
             staged.write_bytes(source.read_bytes())
-            res = self._run_cli(["run", "--in", str(staged), "--out", str(stl), "--quiet"], cwd=root)
-            if res.returncode or not stl.is_file() or not stl.stat().st_size:
-                detail = _sanitize_error((res.stderr or res.stdout).strip())
-                raise CadWorkerError(f"CAD inspect failed: {detail}" if detail else "CAD inspect failed")
-            return self._build_report(staged, stl, [], root)
-
-    def export_mesh(self, parent: Path, output: Path) -> dict[str, Any]:
-        source = self._validate_document(parent)
-        target = Path(output)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.is_symlink():
-            raise CadWorkerError("CAD mesh path is a symlink")
-        with tempfile.TemporaryDirectory(prefix="enmesh-sc-mesh-") as temp:
-            root = Path(temp)
-            staged = root / ("input" + source.suffix.lower())
-            stl = root / "model.stl"
-            staged.write_bytes(source.read_bytes())
-            res = self._run_cli(["run", "--in", str(staged), "--out", str(stl), "--quiet"], cwd=root)
-            if res.returncode or not stl.is_file() or not stl.stat().st_size:
-                detail = _sanitize_error((res.stderr or res.stdout).strip())
-                raise CadWorkerError(f"CAD export failed: {detail}" if detail else "CAD export failed")
-            mesh_bytes = stl.read_bytes()
-            if len(mesh_bytes) > MAX_DOCUMENT:
-                raise CadWorkerError("CAD inspector mesh exceeds 32 MiB")
-            report = self._build_report(staged, stl, [], root)
-            target.write_bytes(mesh_bytes)
+            report = self._build_report(staged, stl, [], root, selection=selection, inspect_only=inspect_only)
+            if target is not None and (not inspect_only or len(report["bodies"]) == 1):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if target.is_symlink():
+                    raise CadWorkerError("CAD mesh path is a symlink")
+                target.write_bytes(stl.read_bytes())
             return report
 
-    def build(self, program: str, parent: Path | None, output: Path, checks: list[dict]) -> dict[str, Any]:
+    def build(self, program: str, parent: Path | None, output: Path, checks: list[dict],
+              *, selection: str | None = None) -> dict[str, Any]:
+        if selection not in (None, "plate"):
+            raise CadWorkerError("Build the plate first. Select individual bodies during inspection.")
         parsed = validate_program_json(program)
         if not isinstance(checks, list) or len(checks) > 32:
             raise CadWorkerError("Too many dimension checks")
@@ -563,7 +612,7 @@ class SolidCraftWorker:
                 if not artifact.is_file() or not 0 < artifact.stat().st_size <= MAX_DOCUMENT:
                     raise CadWorkerError("SolidCraft worker did not produce expected model artifacts")
 
-            report = self._build_report(out_sc, out_stl, checks, root)
+            report = self._build_report(out_sc, out_stl, checks, root, selection=selection)
             for name, src in (("model.sc", out_sc), ("model.stl", out_stl), ("model.step", out_step)):
                 dest = out_dir / name
                 if dest.is_symlink():

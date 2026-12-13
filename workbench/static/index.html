@@ -271,7 +271,7 @@
         <div class="cardbody">
           <div id="previewStatus" role="status"></div>
           <div class="preview-top">
-            <div class="view-toolbar"><strong>Model view</strong><label class="select-wrap"><span class="sr">View angle</span><select id="viewAngle" aria-label="View angle"><option value="review" hidden>Reviewed views</option><option value="iso">Isometric</option><option value="top">Top</option><option value="front">Front</option></select></label></div>
+            <div class="view-toolbar"><strong id="modelViewLabel">Model view</strong><label class="select-wrap"><span class="sr">View angle</span><select id="viewAngle" aria-label="View angle"><option value="review" hidden>Reviewed views</option><option value="iso">Isometric</option><option value="top">Top</option><option value="front">Front</option></select></label></div>
             <div id="geometry"><div class="preview-empty muted">A preview appears after you create or import a model.</div></div>
           </div>
           <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="desktopNotice" role="status" aria-live="polite"></div><div id="sliceNotice" role="status"></div></div>
@@ -295,7 +295,13 @@
       </section>
       <section class="card hidden" id="sliceSetup" aria-labelledby="sliceSetupHeading">
         <h2 id="sliceSetupHeading">Slice setup</h2>
-        <div class="cardbody"><div class="field"><label for="profile">Slicer profile</label><span class="select-wrap"><select id="profile" required></select></span></div><button type="button" id="manageSliceProfiles" class="secondary maker-only">Manage profiles</button><div class="actions"><button type="button" id="sliceRevision" class="primary maker-only" disabled>Slice revision</button><button type="button" id="backToDesign" class="secondary">Back to design</button></div></div>
+        <div class="cardbody">
+          <div class="field hidden" id="assembly">
+            <label for="cadSelection">Parts to slice</label>
+            <span class="select-wrap"><select id="cadSelection" aria-describedby="partSize"></select></span>
+            <p id="partSize" class="muted" aria-live="polite"></p>
+          </div>
+          <div class="field"><label for="profile">Slicer profile</label><span class="select-wrap"><select id="profile" required></select></span></div><button type="button" id="manageSliceProfiles" class="secondary maker-only">Manage profiles</button><div class="actions"><button type="button" id="sliceRevision" class="primary maker-only" disabled>Slice revision</button><button type="button" id="backToDesign" class="secondary">Back to design</button></div></div>
       </section>
       <section class="card hidden" id="reviewCard" aria-labelledby="reviewHeading"><h2 id="reviewHeading">Job review</h2><div class="cardbody" id="reviewContent"><p class="muted">Select a saved job or slice a CAD model.</p></div></section>
     </div>
@@ -427,6 +433,30 @@
   let selectedJob = null;
   let refreshTimer = null;
   let activeSource = null;
+  const cadSelection = document.getElementById('cadSelection');
+  function needsSelection() {
+    return activeSource?.bodies?.length > 1 && !cadSelection.value;
+  }
+  function setAssembly(source) {
+    const bodies = source?.bodies || [];
+    document.getElementById('modelViewLabel').textContent = bodies.length > 1 ? 'Assembly view' : 'Model view';
+    sliceRevisionButton.textContent = bodies.length > 1 ? 'Slice selection' : 'Slice revision';
+    document.getElementById('assembly').classList.toggle('hidden', bodies.length < 2);
+    cadSelection.replaceChildren(new Option('Choose a body or the entire plate', ''));
+    for (const body of bodies) cadSelection.add(new Option(body.name, body.id));
+    cadSelection.add(new Option('Entire plate', 'plate'));
+    cadSelection.onchange = () => {
+      const part = bodies.find(body => body.id === cadSelection.value);
+      const size = part?.measurements || (cadSelection.value === 'plate' && source?.measurements);
+      const details = document.getElementById('partSize');
+      details.textContent = size
+        ? size.bbox_mm.join(' × ') + ' mm · ' + size.volume_mm3 + ' mm³'
+        : 'The preview shows the whole assembly. Select a body to see its size.';
+      if (cadSelection.value === 'plate') details.textContent += ' Studio keeps the original positions. Review spacing and bed contact.';
+      sliceRevisionButton.disabled = !canMake || !activeSource || needsSelection() || !profileSelect.value;
+    };
+    cadSelection.onchange();
+  }
   let sourceEpoch = 0;
   let importedFile = null;
   let watchingRun = false;
@@ -442,7 +472,7 @@
       prepareSlice.classList.toggle('hidden', open || !activeSource || !canMake);
       prepareSlice.disabled = !activeSource || !canMake || watchingRun;
     }
-    if (open) document.getElementById('profile').focus();
+    if (open) (needsSelection() ? cadSelection : profileSelect).focus();
   }
   if (prepareSlice) prepareSlice.onclick = () => showSliceSetup(true);
   function clearSelectedJob() {
@@ -540,6 +570,7 @@
     setPreviewStatus();
     sourceEpoch++;
     activeSource = null;
+    setAssembly(null);
     showSliceSetup(false);
     lastMeasurements = null;
     currentProject = null;
@@ -857,6 +888,7 @@
     if (workbenchTitle) workbenchTitle.textContent = selectedRevision ? designName : 'New design';
     if (selectedRevision?.origin === 'desktop') sourceName.textContent += ' · Desktop edit';
     bookmark(project.id, selectedRevision?.id);
+    setAssembly(null);
     preview(selectedRevision && {...selectedRevision.measurements, preview: selectedRevision.preview || selectedRevision.measurements?.preview},
       selectedRevision?.visual_review_sha256 ? `/api/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(selectedRevision.id)}/visual-review` : null);
     const hasDetails = (desktopUrl && selectedRevision) || selectedRevision?.features?.length || selectedRevision?.checks?.length || selectedRevision?.changed_features;
@@ -884,7 +916,7 @@
     if (selectedRevision) downloadModel.href = `/api/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(selectedRevision.id)}/model`;
     downloadStep.classList.toggle('hidden', !selectedRevision?.step_sha256);
     if (selectedRevision?.step_sha256) downloadStep.href = `/api/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(selectedRevision.id)}/step`;
-    sliceRevisionButton.disabled = !canMake || !activeSource || !document.getElementById('profile').value;
+    sliceRevisionButton.disabled = !canMake || !activeSource || needsSelection() || !document.getElementById('profile').value;
     if (prepareSlice) prepareSlice.classList.toggle('hidden', !canMake || !activeSource);
     if (prepareSlice) prepareSlice.disabled = !canMake || !activeSource || watchingRun;
     saveEnmeshHub.disabled = !canMake || !enmeshHubConfigured || !selectedRevision;
@@ -1076,7 +1108,7 @@
   };
 
   sliceRevisionButton.onclick = async () => {
-    if (!activeSource || !document.getElementById('profile').value) return;
+    if (!activeSource || needsSelection() || !profileSelect.value) return;
     sliceRevisionButton.disabled = true;
     sliceNotice.textContent = 'Queuing slice…';
     const epoch = sourceEpoch;
@@ -1087,7 +1119,9 @@
             method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({profile_id: profile})
           })
         : await request('/api/jobs', {
-            method: 'POST', headers: {'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(importedFile.name), 'X-Profile-Id': profile}, body: importedFile
+            method: 'POST', headers: {'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(importedFile.name), 'X-Profile-Id': profile,
+              ...(activeSource.bodies?.length > 1 ? {'X-CAD-Selection': cadSelection.value, 'X-Source-SHA256': activeSource.sha256} : {})
+            }, body: importedFile
           });
       if (epoch !== sourceEpoch) return;
       renderJob(job);
@@ -1096,7 +1130,7 @@
     } catch (error) {
       if (epoch === sourceEpoch) sliceNotice.textContent = error.message;
     } finally {
-      if (epoch === sourceEpoch) sliceRevisionButton.disabled = !canMake || !activeSource || !document.getElementById('profile').value;
+      if (epoch === sourceEpoch) sliceRevisionButton.disabled = !canMake || !activeSource || needsSelection() || !document.getElementById('profile').value;
     }
   };
   function printbuddyAction(actions, job) {
@@ -1151,7 +1185,7 @@
     evidenceNode.replaceChildren();
     const title = document.createElement('div');
     title.className = 'summary';
-    heading(title, job.source_name);
+    heading(title, jobLabel(job));
     const status = document.createElement('span');
     status.className = 'status ' + job.status;
     status.textContent = job.status.replace('_', ' ');
@@ -1223,6 +1257,9 @@
     clearTimeout(refreshTimer);
     if (job.status === 'queued' || job.status === 'processing') refreshTimer = setTimeout(refresh, 1200);
   }
+  function jobLabel(job) {
+    return job.source_name + (job.selection ? ' · ' + (job.selection_name || job.selection) : '');
+  }
   async function refresh() {
     try {
       const jobs = await request('/api/jobs');
@@ -1231,7 +1268,7 @@
         const button = document.createElement('button');
         button.type = 'button';
         button.dataset.job = job.id;
-        button.textContent = job.source_name;
+        button.textContent = jobLabel(job);
         const small = document.createElement('small');
         small.textContent = [job.status.replace('_', ' '), job.created_at && new Date(job.created_at).toLocaleString()].filter(Boolean).join(' · ');
         button.append(small);
@@ -1271,7 +1308,8 @@
       });
       if (epoch !== sourceEpoch) return;
       importedFile = file;
-      activeSource = {kind: 'import', sha256: result.source_sha256};
+      activeSource = {kind: 'import', sha256: result.source_sha256, bodies: result.bodies};
+      setAssembly(result);
       currentProject = null;
       selectedRevision = null;
       clearSelectedJob();
@@ -1280,7 +1318,7 @@
       sourceName.textContent = 'Import · ' + file.name;
       workbenchTitle.textContent = file.name;
       preview({...result.measurements, preview: result.preview});
-      sliceRevisionButton.disabled = !canMake || !document.getElementById('profile').value;
+      sliceRevisionButton.disabled = !canMake || needsSelection() || !profileSelect.value;
       if (prepareSlice) prepareSlice.classList.toggle('hidden', !canMake);
       if (prepareSlice) prepareSlice.disabled = !canMake;
       downloadModel.classList.add('hidden');
@@ -1416,7 +1454,7 @@
     profileSelect.dataset.selected = profileSelect.value;
     document.getElementById('browseOrca').disabled = !settings.catalog_available;
     if (!settings.catalog_available && profileMode === 'browse') profileSource('import');
-    sliceRevisionButton.disabled = !canMake || !activeSource || !profileSelect.value;
+    sliceRevisionButton.disabled = !canMake || !activeSource || needsSelection() || !profileSelect.value;
   }
 
   function selectOptions(select, names, preferred) {
