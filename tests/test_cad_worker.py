@@ -130,6 +130,18 @@ class ValidationTests(unittest.TestCase):
                 with self.subTest(invalid=invalid), patch.dict(bodies[1], invalid), self.assertRaises(CadWorkerError):
                     worker.export_mesh(source, mesh, selection="body:1")
 
+    def test_interactive_mesh_retains_detail_without_a_second_cli_run(self) -> None:
+        count = 3300
+        tri = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
+        mesh = bytes(80) + struct.pack("<I", count) + tri * count
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            worker = SolidCraftWorker()
+            with patch.object(worker, "_run_cli", side_effect=AssertionError):
+                preview = worker._build_preview(root / "fixture.sc", mesh, [0]*3, [1]*3, root, interactive=True)
+        self.assertEqual(len(preview["faces"]), count)
+        self.assertNotIn("simplified", preview)
+
     def test_dense_stl_triggers_coarse_fallback_without_render_budget_error(self) -> None:
         header = b"\x00" * 80
         facet_count = 120_001

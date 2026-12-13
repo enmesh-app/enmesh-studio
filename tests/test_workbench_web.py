@@ -61,6 +61,33 @@ class WebMilestoneTests(unittest.TestCase):
             time.sleep(0.01)
         self.fail(f"Job did not reach {status}")
 
+    def test_manual_preview_uses_only_local_geometry_and_creates_no_project(self):
+        route = "/api/manual/preview"
+        headers = {"Content-Type": "application/json"}
+        design = {"version": 1, "name": "Plate", "variables": {}, "features": [
+            dict(shape="rectangle", operation="add", plane="XY", enabled=True,
+                 width=30, height=20, depth=4, x=0, y=0, offset=0)]}
+        source = json.dumps(design).encode()
+        mesh = {"points": [[0, 0, 0], [30, 0, 0], [0, 20, 0]], "faces": [[0, 1, 2]]}
+        measurements = {"volume_mm3": 2400, "closed": True, "solid_count": 1, "bbox_mm": [30, 20, 4]}
+        self.worker.build.return_value = {"measurements": measurements, "preview": {**mesh, "home_png": "omit"}}
+        with patch.object(self.server.projects.cad, "worker", return_value=self.worker) as local:
+            self.assertEqual(self.request("POST", route, headers=headers, body=source),
+                             (200, {"mesh": mesh, "measurements": measurements}))
+        local.assert_called_once_with("local")
+        self.assertFalse(self.worker.build.call_args.args[2].exists())
+        with self.server.preview_slot:
+            self.assertEqual(self.request("POST", route, headers=headers, body=source), (200, {"busy": True}))
+        bad = json.dumps({"commands": [{"command": "file.export"}]}).encode()
+        self.assertIn("error", self.request("POST", route, headers=headers, body=bad)[1])
+        self.worker.build.assert_called_once()
+        self.worker.build.side_effect = OSError("/private/path")
+        error = self.request("POST", route, headers=headers, body=source)[1]
+        self.assertIn("error", error)
+        self.assertNotIn("/private", error["error"])
+        self.assertFalse(self.server.preview_slot.locked())
+        self.assertEqual(self.server.projects.list(), [])
+
     def test_import_preview_requires_maker_and_returns_measured_mesh(self):
         report = {"source_sha256": hashlib.sha256(b"cad").hexdigest(), "measurements": {"width_mm": 36},
                   "preview": {"points": [[0, 0, 0]], "faces": []}}
@@ -434,6 +461,8 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertEqual(self.request("GET", runs + "/latest")[0], 401)
         self.assertEqual(self.request("GET", runs + "/latest", headers=headers), (200, None))
         self.assertEqual(self.request("POST", runs, headers=headers, body=b"{}")[0], 403)
+        self.assertEqual(self.request("POST", "/api/manual/preview", headers=headers, body=b"{}")[0], 403)
+        self.assertEqual(self.request("POST", "/api/manual/preview", body=b"{}")[0], 401)
         manual = json.dumps({"request_id": "sketch", "revision_id": None, "expected_head": None,
                              "manual": {"version": 1, "name": "Plate", "variables": {}, "features": []}}).encode()
         self.assertEqual(self.request("POST", runs, headers={**headers, "Content-Type": "application/json"},

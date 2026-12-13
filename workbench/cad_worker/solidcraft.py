@@ -176,7 +176,7 @@ def _triangles_to_preview(triangles: list[tuple], *, max_faces: int = 2500, deci
                    round(float(point[2]), decimals))
             idx = indexed.get(key)
             if idx is None:
-                if len(points) >= 7500:
+                if len(points) >= 3 * max_faces:
                     return None
                 idx = len(points)
                 indexed[key] = idx
@@ -410,18 +410,20 @@ class SolidCraftWorker:
         return data
 
     def _build_preview(self, doc_path: Path, stl_bytes: bytes, bbox_min: list[float], bbox_max: list[float],
-                       temp_dir: Path) -> dict:
+                       temp_dir: Path, *, interactive: bool = False) -> dict:
         triangles: list[tuple] | None = None
         try:
             triangles = list(_triangles(stl_bytes))
         except RenderBudgetExceeded:
             triangles = None
         if triangles is not None:
-            direct = _triangles_to_preview(triangles)
+            direct = _triangles_to_preview(triangles, max_faces=25000 if interactive else 2500)
             if direct is not None:
                 return direct
 
         def with_detail(preview: dict) -> dict:
+            if interactive:
+                return {**preview, "simplified": True}
             if triangles is not None:
                 detail = studio_preview(triangles, bbox_min, bbox_max)
                 if detail:
@@ -429,8 +431,9 @@ class SolidCraftWorker:
             return preview
 
         diag = max(math.dist(bbox_min, bbox_max), 1.0)
-        for index, factor in enumerate((0.015, 0.04, 0.09)):
-            chord = round(max(diag * factor, 0.4), 3)
+        factors = (0.0005, 0.002, 0.015) if interactive else (0.015, 0.04, 0.09)
+        for index, factor in enumerate(factors):
+            chord = round(max(diag * factor, 0.02 if interactive else 0.4), 3)
             coarse_stl = temp_dir / f"preview_{index}.stl"
             res = self._run_cli(
                 ["run", "--in", str(doc_path), "--out", str(coarse_stl), "--chord", str(chord), "--quiet"],
@@ -441,7 +444,7 @@ class SolidCraftWorker:
                     coarse_tris = list(_triangles(coarse_stl.read_bytes()))
                 except RenderBudgetExceeded:
                     continue
-                candidate = _triangles_to_preview(coarse_tris)
+                candidate = _triangles_to_preview(coarse_tris, max_faces=25000 if interactive else 2500)
                 if candidate is not None:
                     return with_detail(candidate)
         if triangles is None:
@@ -449,7 +452,8 @@ class SolidCraftWorker:
         return with_detail(_decimate_preview(triangles, bbox_min, bbox_max))
 
     def _build_report(self, doc_path: Path, stl_path: Path, checks: list[dict], temp_dir: Path,
-                      *, selection: str | None = None, inspect_only: bool = False) -> dict[str, Any]:
+                      *, selection: str | None = None, inspect_only: bool = False,
+                      interactive: bool = False) -> dict[str, Any]:
         eval_data = self._eval_document(doc_path, cwd=temp_dir)
         bodies = eval_data["bodies"]
         items = [{"id": f"body:{i}", "name": body["name"], "measurements": _measure([body])}
@@ -486,7 +490,7 @@ class SolidCraftWorker:
             facets = _parse_stl_triangles(stl_bytes)
             preview = _triangles_to_preview(facets) or _decimate_preview(facets, bmin, bmax)
         else:
-            preview = self._build_preview(doc_path, stl_bytes, bmin, bmax, temp_dir)
+            preview = self._build_preview(doc_path, stl_bytes, bmin, bmax, temp_dir, interactive=interactive)
         needs_probes = any(
             isinstance(item, dict) and item.get("kind") in ("material_span", "void_span")
             for item in checks
@@ -583,7 +587,8 @@ class SolidCraftWorker:
 
     def build(self, program: str, parent: Path | None, output: Path, checks: list[dict],
               *, selection: str | None = None,
-              inspect_results: Callable[[list], None] | None = None) -> dict[str, Any]:
+              inspect_results: Callable[[list], None] | None = None,
+              interactive: bool = False) -> dict[str, Any]:
         if selection not in (None, "plate"):
             raise CadWorkerError("Build the plate first. Select individual bodies during inspection.")
         parsed = validate_program_json(program)
@@ -626,7 +631,7 @@ class SolidCraftWorker:
                 if not artifact.is_file() or not 0 < artifact.stat().st_size <= MAX_DOCUMENT:
                     raise CadWorkerError("SolidCraft worker did not produce expected model artifacts")
 
-            report = self._build_report(out_sc, out_stl, checks, root, selection=selection)
+            report = self._build_report(out_sc, out_stl, checks, root, selection=selection, interactive=interactive)
             for name, src in (("model.sc", out_sc), ("model.stl", out_stl), ("model.step", out_step)):
                 dest = out_dir / name
                 if dest.is_symlink():

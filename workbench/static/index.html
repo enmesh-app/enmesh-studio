@@ -348,10 +348,41 @@
       <div class="cad-row"><button id="cadToggle">Suppress</button><button id="cadDelete">Delete</button></div>
     </section>
     <section class="cad-center">
+      <div class="cad-views" role="group" aria-label="Work area">
+        <button data-view="sketch" aria-pressed="false">Sketch</button>
+        <button data-view="both" aria-pressed="true">Both</button>
+        <button data-view="solid" aria-pressed="false">Solid</button>
+        <span id="cadSelectionInfo"></span>
+      </div>
+      <div id="cadPanes" data-view="both">
+      <div class="cad-flat">
       <div class="cad-row"><span id="cadPlane"></span><label>Snap (mm) <select id="cadSnap"><option>0.1</option><option selected>1</option><option>5</option></select></label>
         <button id="cadOut" aria-label="Zoom out">−</button><button id="cadIn" aria-label="Zoom in">+</button><button id="cadFit">Frame</button></div>
       <svg id="cadSketch" viewBox="-250 -180 500 360" aria-label="Sketch on the selected plane"></svg>
       <p id="cadTool"></p>
+      </div>
+      <div class="cad-volume">
+        <div class="cad-row">
+          <button id="cadMeasure" aria-pressed="false" disabled>Measure</button>
+          <button id="cadSmaller" aria-label="Zoom out of solid">−</button>
+          <button id="cadLarger" aria-label="Zoom in on solid">+</button>
+          <button id="cadReset3d">Home</button>
+        </div>
+        <div class="cad-render">
+          <canvas id="cadSolid" width="800" height="576" tabindex="0" aria-label="Draft solid. Use arrows to orbit and Home to reset."></canvas>
+          <button id="cadAxis" hidden aria-label="Drag along the extrusion axis" title="Drag along this arrow to change depth">↑</button>
+          <div class="cad-reading"><span id="cadPreviewStatus" role="status"></span><button id="cadRefresh3d" hidden>Retry</button></div>
+          <output id="cadSize3d"></output>
+        </div>
+        <p id="cadDistance"></p>
+      </div>
+      </div>
+      <div class="cad-depth">
+        <button id="cadLess" aria-label="Decrease depth">−</button>
+        <button id="cadGrip" aria-label="Drag to change extrusion depth" title="Drag right to increase depth, left to decrease"></button>
+        <button id="cadMore" aria-label="Increase depth">+</button>
+      </div>
+      <p id="cadLink"></p>
       <details><summary>Hardware dimensions · 81 parts</summary>
         <p>Measure your hardware before printing. These sizes omit ports, mounting holes and cable space.</p>
         <select id="cadPart" aria-label="Hardware"></select>
@@ -375,6 +406,7 @@
   </div>
   <div class="cad-bar"><span role="status" id="cadMessage"></span><a href="/auth/login" hidden id="cadLogin" target="_blank" rel="noopener">Sign in again</a><button id="cadSave">Build and save revision</button></div>
 </dialog>
+<script src="/solid-view.js"></script>
 <script src="/manual.js"></script>
 <script>
 (() => {

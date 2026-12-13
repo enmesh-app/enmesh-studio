@@ -430,9 +430,53 @@ with sync_playwright() as playwright:
     runs.clear()
     narrow = browser.new_page(viewport={'width': 320, 'height': 700}, is_mobile=True)
     narrow.route('**/api/**', respond)
+    narrow.on('pageerror', lambda error: failures.append(str(error)))
+    previews = []
+    held = []
+
+    def preview(route):
+        design = route.request.post_data_json
+        previews.append(design)
+        if len(previews) == 1:
+            held.append(route)
+            return
+        if len(previews) == 2:
+            route.fulfill(json={"busy": True})
+            return
+        depth = design['variables']['thickness']
+        route.fulfill(json={
+            'mesh': {'points': [[-38, -21, depth], [38, -21, depth], [38, 21, depth], [-38, 21, depth]],
+                     'faces': [[0, 1, 2], [0, 2, 3]]},
+            'measurements': {'bbox_min_mm': [-38, -21, 0], 'bbox_max_mm': [38, 21, depth],
+                             'bbox_mm': [76, 42, depth]}})
+
+    narrow.route('**/api/manual/preview', preview)
     narrow.goto('http://127.0.0.1:' + str(server.server_port) + '/index.html')
     narrow.locator('#manualTab').click()
-    narrow.locator('#openManual').click()
+    with narrow.expect_request('**/api/manual/preview'):
+        narrow.locator('#openManual').click()
+    narrow.locator('#cadMore').click()
+    held.pop().fulfill(json={'error': 'Stale result'})
+    expect(narrow.locator('#cadSize3d')).to_have_text('76 × 42 × 5 mm')
+    expect(narrow.locator('#cadPreviewStatus')).to_have_text('Live solid')
+    assert len(previews) == 3
+    assert previews[-1]['features'][0]['depth'] == 'thickness'
+    assert previews[-1]['variables']['thickness'] == 5
+    narrow.locator('#cadUndo').click()
+    expect(narrow.locator('#cadSize3d')).to_have_text('76 × 42 × 4 mm')
+    handle = narrow.locator('[data-grip=width]')
+    handle.scroll_into_view_if_needed()
+    box = handle.bounding_box()
+    x, y = box['x'] + box['width']/2, box['y'] + box['height']/2
+    narrow.mouse.move(x, y)
+    narrow.mouse.down()
+    narrow.mouse.move(x + 15, y, steps=4)
+    narrow.mouse.up()
+    assert float(narrow.get_by_label('width', exact=True).input_value()) > 76
+    narrow.locator('#cadUndo').click()
+    expect(narrow.get_by_label('width', exact=True)).to_have_value('76')
+    narrow.locator('#cadList button').nth(1).click()
+    expect(narrow.locator('[data-grip=diameter]')).to_be_visible()
     assert narrow.locator('#cad').evaluate('(el) => el.scrollWidth <= el.clientWidth')
     narrow.locator('#cadTemplate').select_option('fit')
     narrow.locator('#cadApply').click()
@@ -458,6 +502,7 @@ with sync_playwright() as playwright:
     assert narrow.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth')
     assert narrow.locator('#workspaceSettings').evaluate('(el) => el.scrollWidth <= el.clientWidth')
     narrow.get_by_role('button', name='Close settings').click()
+    assert not failures, failures
     narrow.close()
     manual = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True)
     manual.route('**/api/**', respond)

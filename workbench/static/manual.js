@@ -3,6 +3,7 @@
 function createManualEditor(svg, save) {
   const el = id => document.getElementById('cad' + id);
   const dialog = el(''), sketch = el('Sketch'), message = el('Message');
+  const solid=createSolidView(el);
   const fits = [['Press', -0.1], ['Snug', 0.05], ['Sliding', 0.15], ['Free', 0.35]];
   const profile = (shape, extra = {}) => ({
     shape, operation:'add', plane:'XY', x:0, y:0, offset:0, depth:5, enabled:true,
@@ -40,6 +41,7 @@ function createManualEditor(svg, save) {
   const parse = text => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(text) : text.trim();
   const round = n => Math.round(n*1e6)/1e6;
   function change(action, redraw = true) {
+    if(gesture) return;
     undo.push(structuredClone(state));
     if (undo.length > 80) undo.shift();
     redo = [];
@@ -49,7 +51,7 @@ function createManualEditor(svg, save) {
     else draw();
   }
   function restore(from, to) {
-    if (!from.length) return;
+    if (gesture || !from.length) return;
     to.push(state);
     state = from.pop();
     message.textContent = 'Review your changes before saving.';
@@ -58,15 +60,27 @@ function createManualEditor(svg, save) {
   el('Undo').onclick = () => restore(undo,redo);
   el('Redo').onclick = () => restore(redo,undo);
   el('Close').onclick = () => dialog.close();
+  dialog.onclose=()=>{
+    if(gesture) { state=gesture.before;gesture=null;render(); }
+    solid.close();
+  };
   dialog.oncancel = event => { if (saving) event.preventDefault(); };
   el('Name').onchange = e => change(()=>state.design.name=e.target.value,false);
   el('Apply').onclick = () => {
     change(()=>state={design:template(el('Template').value),index:0});
     frame();
+    showSketch();
   };
+  function showSketch() {
+    if(el('Panes').dataset.view==='solid') document.querySelector('.cad-views [data-view="both"]').click();
+    // The feature controls follow the drawing on phones. Return to the canvas
+    // after loading a template so each new vertex is within the visible grid.
+    if(window.matchMedia('(max-width:940px)').matches) dialog.scrollTop=0;
+  }
   function insert(feature) {
     if (state.design.features.length >= 32) { message.textContent='Use up to 32 features.'; return; }
     change(()=>state.index=state.design.features.push(feature)-1);
+    showSketch();
   }
   el('Add').onclick = () => insert(profile(el('Shape').value.toLowerCase(),{plane:current().plane}));
   el('Copy').onclick = () => insert(structuredClone(current()));
@@ -175,13 +189,38 @@ function createManualEditor(svg, save) {
   el('Fit').onclick=frame;
   el('In').onclick=()=>{scale=Math.min(200,scale*1.5);draw();};
   el('Out').onclick=()=>{scale=Math.max(.05,scale/1.5);draw();};
+  function preview() {
+    const f=current();
+    let x=value(f.x), y=value(f.y);
+    if(f.shape==='polygon' && f.points.length) {
+      x+=f.points.reduce((sum,pt)=>sum+value(pt[0]),0)/f.points.length;
+      y+=f.points.reduce((sum,pt)=>sum+value(pt[1]),0)/f.points.length;
+    }
+    const d=value(f.depth)+value(f.offset);
+    // SolidCraft's XZ sketch ordinate follows negative world Z.
+    const basis={XY:{tip:[x,y,d],normal:[0,0,1]}, XZ:{tip:[x,d,-y],normal:[0,1,0]},
+                 YZ:{tip:[d,x,y],normal:[1,0,0]}};
+    solid.update(state.design,f.enabled?basis[f.plane]:null);
+  }
   function draw() {
     const f=current();
     el('Undo').disabled=!undo.length;
     el('Redo').disabled=!redo.length;
     el('Plane').textContent=f.plane+' · mm';
-    el('Tool').textContent=f.shape==='polygon'?'Click to add corners. Studio joins the last point to the first. Coordinates are relative to the center.':
-      'Click to place the center. Blue adds material. Orange cuts it. This view shows all profiles on '+f.plane+'.';
+    const depth=value(f.depth);
+    const linked=['x','y','width','height','diameter','depth'].map(k=>f[k]).concat(f.points?.flat()||[])
+      .filter(v=>typeof v==='string').map(v=>v.split(/[+-]/)[0]);
+    el('Link').textContent=linked.length?'Dragging also updates shared dimensions: '+[...new Set(linked)].join(', ')+'.':'';
+    el('Grip').textContent='Depth '+(Number.isFinite(depth)?round(depth)+' mm':'invalid');
+    const info=f.shape==='rectangle'?[value(f.width),value(f.height)].map(round).join(' × ')+' mm':
+      f.shape==='circle'?'Ø '+round(value(f.diameter)+value(f.gap))+' mm':f.points.length+' corners';
+    el('SelectionInfo').textContent=(state.index+1)+' · '+f.operation+' '+f.shape+' · '+info.replaceAll('NaN','?');
+    if(dialog.open && !saving) {
+      if(gesture?.moved) solid.editing();
+      else preview();
+    }
+    el('Tool').textContent=f.shape==='polygon'?'Tap the grid to add a corner. Drag a square to move it. The outline closes automatically.':
+      'Drag a profile to move it or a square to resize it. Blue adds material. Orange cuts it.';
     if (state.design.name==='Fit test strip') el('Tool').textContent+=' Left to right: press, snug, sliding, free. Print this strip before choosing a fit.';
     if (el('Diameter')) {
       const d=round(value(f.diameter)+value(f.gap));
@@ -196,45 +235,150 @@ function createManualEditor(svg, save) {
     }
     sketch.append(svg('text',{x:-239,y:-159,fill:'#9cb0c2','font-size':12},'Grid '+grid+' mm'));
     let invalid=false;
-    for(const item of state.design.features) {
+    const handles=[];
+    function handle(cx,cy,kind) {
+      handles.push(svg('rect',{x:cx-8,y:cy-8,width:16,height:16,rx:3,fill:'#e2f5ff',stroke:'#075075',
+        'stroke-width':2,'data-grip':kind}));
+    }
+    for(const [index,item] of state.design.features.entries()) {
       if (item.plane!==f.plane || (!item.enabled && item!==f)) continue;
       const x=value(item.x)*scale,y=-value(item.y)*scale;
       const color=item.operation==='cut'?'#ffae65':'#38bdf8';
-      const style={stroke:color,fill:color,'fill-opacity':.13,'stroke-width':item===f?2.4:1.2,opacity:item.enabled?(item===f?1:.55):.25};
+      const style={'data-feature':index,stroke:color,fill:color,'fill-opacity':.13,'stroke-width':item===f?2.4:1.2,opacity:item.enabled?(item===f?1:.55):.25};
       if (![x,y].every(Number.isFinite)) {invalid=true;continue;}
       if (item.shape==='polygon') {
         const pts=item.points.map(([a,b])=>[x+value(a)*scale,y-value(b)*scale]);
         if(!pts.flat().every(Number.isFinite)) {invalid=true;continue;}
         sketch.append(svg('polygon',{...style,points:pts.join(' ')}));
-        if (item===f) for(const [cx,cy] of pts) sketch.append(svg('circle',{cx,cy,r:3,fill:color}));
+        if (item===f) pts.forEach(([cx,cy],i)=>handle(cx,cy,i));
       } else if(item.shape==='circle') {
         const r=(value(item.diameter)+value(item.gap))*scale/2;
         if(!(r>0 && Number.isFinite(r))) {invalid=true;continue;}
         sketch.append(svg('circle',{...style,cx:x,cy:y,r}));
+        if(item===f) {
+          const reach=Math.max(r,26);
+          handles.push(svg('line',{x1:x+r,x2:x+reach,y1:y,y2:y,stroke:color,'pointer-events':'none'}));
+          handle(x+reach,y,'diameter');
+        }
       } else {
         const width=value(item.width)*scale,height=value(item.height)*scale;
         if(!(width>0 && height>0 && Number.isFinite(width+height))) {invalid=true;continue;}
         sketch.append(svg('rect',{...style,x:x-width/2,y:y-height/2,width,height}));
+        if(item===f) {
+          handle(x+width/2,y,'width');
+          handle(x,y-height/2,'height');
+        }
       }
     }
+    sketch.append(...handles);
     if(invalid) message.textContent='Review the dimensions. The sketch omits invalid profiles.';
   }
-  sketch.onpointermove=e=>{
+  // A drag is one history entry, regardless of the number of pointer events.
+  let gesture;
+  const step = () => Number(el('Snap').value);
+  const snap = n => round(Math.round(n/step())*step());
+  function coordinate(e) {
     const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(sketch.getScreenCTM().inverse());
-    const snap=Number(el('Snap').value);
-    const size=n=>round(Math.round(n/scale/snap)*snap);
-    el('Plane').textContent=current().plane+' · '+size(p.x)+', '+size(-p.y)+' mm';
+    return [p.x/scale,-p.y/scale];
+  }
+  function write(target,k,n) {
+    if(!Number.isFinite(n)) return;
+    const old=target[k];
+    if(typeof old==='number') target[k]=round(n);
+    else {
+      const name=/^[a-zA-Z][a-zA-Z0-9_]*/.exec(old)?.[0];
+      if(name && Number.isFinite(value(old))) {
+        const vars=state.design.variables;
+        vars[name]=round(vars[name]+n-value(old));
+      }
+    }
+  }
+  function depthChange(amount) {
+    const f=current();
+    write(f,'depth',Math.max(.01,round(value(f.depth)+amount)));
+  }
+  el('More').onclick=()=>change(()=>depthChange(step()));
+  el('Less').onclick=()=>change(()=>depthChange(-step()));
+  const grip=el('Grip');
+  grip.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    change(()=>depthChange(e.key==='ArrowLeft'?-step():step()));
   };
-  sketch.onpointerleave=()=>el('Plane').textContent=current().plane+' · mm';
-  sketch.onclick=e=>{
-    const f=current(), snap=Number(el('Snap').value);
-    const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(sketch.getScreenCTM().inverse());
-    const toMM=n=>round(Math.round(n/scale/snap)*snap);
-    const x=toMM(p.x),y=toMM(-p.y);
-    if(f.shape!=='polygon') change(()=>Object.assign(f,{x,y}));
-    else if(f.points.length<64 && [value(f.x),value(f.y)].every(Number.isFinite))
-      change(()=>f.points.push([round(x-value(f.x)),round(y-value(f.y))]));
-  };
+  function begin(e) {
+    if(e.button!==0 || gesture || saving) return;
+    const vector=e.currentTarget===el('Axis')?solid.axisVector():null;
+    if(e.currentTarget===el('Axis') && !vector) return;
+    const depth=e.currentTarget===grip || vector;
+    const index=e.target.dataset.feature;
+    const kind=depth?'depth':e.target.dataset.grip || (index===undefined?'background':'move');
+    const origin=depth?null:coordinate(e);
+    const node=e.currentTarget;
+    node.setPointerCapture(e.pointerId);
+    if(index!==undefined && state.index!==Number(index)) {
+      state.index=Number(index);
+      render();
+    }
+    gesture={id:e.pointerId,vector,kind,origin,x:e.clientX,y:e.clientY,before:structuredClone(state),moved:false};
+  }
+  function update(e) {
+    const g=gesture;
+    if(!g || g.id!==e.pointerId) return;
+    const dx=e.clientX-g.x,dy=e.clientY-g.y;
+    if(!g.moved && Math.hypot(dx,dy)<3) return;
+    g.moved=true;
+    if(g.kind==='background') return;
+    state=structuredClone(g.before);
+    const f=current();
+    if(g.kind==='depth') {
+      const v=g.vector;
+      depthChange(v?snap((v.dx*dx+v.dy*dy)/v.length):Math.round(dx/8)*step());
+    }
+    else {
+      const pos=coordinate(e);
+      const [x,y]=pos.map((v,k)=>snap(v-g.origin[k]));
+      if(g.kind==='move') {
+        write(f,'x',value(f.x)+x);write(f,'y',value(f.y)+y);
+      } else if(g.kind==='width' || g.kind==='height') {
+        write(f,g.kind,Math.max(.01,value(f[g.kind])+2*(g.kind==='width'?x:y)));
+      } else if(g.kind==='diameter') {
+        write(f,'diameter',Math.max(.01,.01-value(f.gap),value(f.diameter)+2*x));
+      } else {
+        const point=f.points[Number(g.kind)];
+        write(point,0,value(point[0])+x);write(point,1,value(point[1])+y);
+      }
+    }
+    draw();
+  }
+  function finish(e) {
+    if(gesture?.id!==e.pointerId) return;
+    const g=gesture;
+    gesture=null;
+    if(e.type!=='pointerup') {state=g.before;render();return;}
+    const after=state;
+    state=g.before;
+    if(!g.moved && g.kind==='background') {
+      const f=current(), [x,y]=g.origin.map(snap);
+      if(f.shape==='polygon') {
+        if(f.points.length<64 && [value(f.x),value(f.y)].every(Number.isFinite))
+          change(()=>f.points.push([round(x-value(f.x)),round(y-value(f.y))]));
+      } else change(()=>{write(f,'x',x);write(f,'y',y);});
+    } else if(g.moved && JSON.stringify(after)!==JSON.stringify(g.before)) {
+      change(()=>state=after);
+    } else if(g.moved) draw();
+  }
+  el('Axis').onkeydown=grip.onkeydown;
+  for(const node of [sketch,grip,el('Axis')]) {
+    node.onpointerdown=begin;
+    node.onpointermove=update;
+    node.onpointerup=node.onpointercancel=node.onlostpointercapture=finish;
+  }
+  for(const button of document.querySelectorAll('.cad-views button')) {
+    button.onclick=()=>{
+      el('Panes').dataset.view=button.dataset.view;
+      for(const b of document.querySelectorAll('.cad-views button')) b.setAttribute('aria-pressed',String(b===button));
+    };
+  }
   function partInfo() {
     const [name,w,h,d]=parts[el('Part').value], allowance=el('Allowance').valueAsNumber;
     const width=round(w+2*allowance), height=round(h+2*allowance);
@@ -246,7 +390,7 @@ function createManualEditor(svg, save) {
   el('Part').onchange=partInfo;
   el('Allowance').oninput=partInfo;
   el('Save').onclick=async()=>{
-    if (saving) return;
+    if (saving || gesture) return;
     saving=true;
     const data=JSON.stringify(state.design);
     if(retry?.data!==data) {
@@ -280,6 +424,8 @@ function createManualEditor(svg, save) {
       render();frame();
     }
     dialog.showModal();
+    dialog.scrollTop=0;
+    preview();
     if(!parts) {
       el('Pocket').disabled=true;
       fetch('/hardware.json').then(r=>r.json()).then(data=>{

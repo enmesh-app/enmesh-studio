@@ -24,7 +24,7 @@ class LocalWorker:
         self.measurements = {"solid_count": 1, "closed": True, "volume_mm3": 6900}
         self.volumes = [7200, 6900]
 
-    def build(self, program, parent, output, checks, *, inspect_results):
+    def build(self, program, parent, output, checks, *, inspect_results, interactive=False):
         self.calls += 1
         assert parent is None
         rows = []

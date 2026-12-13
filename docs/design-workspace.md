@@ -13,13 +13,54 @@ Only makers can save revisions and prepare slices.
 4. For a custom outline, choose Blank polygon.
 5. Click each corner once in order.
 6. Set Depth to the distance that the profile extends from its plane.
-7. Select Build and save revision.
-8. Review the measurements in the model view.
+7. Inspect the draft in the solid view.
+8. Select Build and save revision.
+9. Review the measurements in the model view.
 
 Studio joins the last corner to the first.
 You can enter the coordinates with Add vertex instead of a pointer.
 The sketch shows profiles on the selected plane at all depths.
 The model view shows the solid that SolidCraft built.
+
+## Model a part interactively
+
+Select Both to see the sketch and the solid together.
+On small screens, select Sketch or Solid for a larger view.
+The local worker rebuilds the preview after each edit.
+Only Build and save revision records a new revision.
+
+- Select a profile in the sketch or choose it in Features.
+- Drag the profile to move it.
+- Drag a square to resize a rectangle or circle, or to move a polygon corner.
+- Use Snap to choose the movement increment in millimeters.
+- Drag the arrow on the solid to change the selected extrusion depth.
+- Use the depth bar or its plus and minus buttons for small changes.
+
+A drag changes the shared dimension behind a linked field.
+For example, the mounting plate and its two through holes share `thickness`.
+Drag the depth arrow to extend all three features together.
+Undo reverses a complete drag.
+Use the dimension fields for exact values.
+
+If the preview fails, review the message in Solid.
+For example, a cut outside the plate removes no material.
+Move the cut back onto the plate or use Undo.
+The last saved revision stays intact.
+
+## Measure the draft
+
+1. Drag the solid to rotate it.
+2. Select Measure.
+3. Select two points on the visible surface.
+4. Read the straight-line distance below the solid.
+
+A new pair of points starts another measurement.
+Home resets the view.
+The arrow keys rotate the solid while it has focus.
+The size below the model gives the overall dimensions from SolidCraft.
+Point distances use the preview mesh and are approximate.
+Studio labels simplified meshes on complex parts.
+Use the dimension fields and a physical test for a critical fit.
 
 ## Edit features
 
@@ -30,7 +71,7 @@ Each active feature must change the volume and leave one closed solid.
 - Select a feature to change its dimensions, plane or operation.
 - Use XY, XZ or YZ for the sketch plane.
 - Set the plane offset to move the start of the extrusion.
-- Click the grid to position the center of a circle or rectangle.
+- Click empty grid space to position the center of a circle or rectangle.
 - For polygons, enter the coordinates of each corner relative to the origin of the profile.
 - Use Copy for another feature with the same dimensions.
 - Use Up and Down to change the order.
