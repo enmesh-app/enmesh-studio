@@ -454,7 +454,7 @@ class ProjectStore:
                 seen_revisions.add(ancestor["id"])
                 if isinstance(ancestor.get("run_id"), str):
                     allowed_run_ids.add(ancestor["run_id"])
-                elif ancestor.get("origin") != "desktop":
+                elif ancestor.get("origin") not in ("desktop", "import"):
                     lineage_unknown = True
                 ancestor = revision_by_id.get(ancestor.get("parent_id"))
             pending_run_ids = list(allowed_run_ids)

@@ -266,3 +266,31 @@ class VariantTests(unittest.TestCase):
             self.assertEqual(wide["manual"]["variant"], "Wide")
             self.assertEqual(narrow["manual"]["features"][0]["diameter"], 8)
             self.assertEqual(store.model_bytes(pid, original), model)
+
+    def test_assistant_branches_from_an_import_exclude_sibling_messages(self):
+        import hashlib
+        histories = []
+        def design(**kwargs):
+            histories.append(kwargs["history"])
+            for ext in ("sc", "stl"):
+                (kwargs["output"] / ("model." + ext)).write_bytes(b"derived")
+            return dict(state="ready", message="Ready", program="{}",
+                        program_sha256=hashlib.sha256(b"{}").hexdigest(), report={})
+
+        def imported(program, source, output, checks):
+            for ext in ("sc", "stl", "step"):
+                (output / ("model." + ext)).write_bytes(b"original")
+            return {"measurements": worker.measurements}
+
+        with tempfile.TemporaryDirectory() as folder:
+            worker = LocalWorker()
+            worker.build = imported
+            store = ProjectStore(Path(folder), worker=worker, design_fn=design)
+            self.addCleanup(store.close)
+            source = Path(folder) / "example.sc"
+            source.write_bytes(b"original")
+            project = store.import_solid(source, source.name)
+            for msg in ("wide", "narrow"):
+                result = store.start_run(project["id"], msg, project["revisions"][0]["id"], msg, wait=True)
+                self.assertEqual(result["state"], "ready")
+            self.assertEqual(histories, [[], []])
