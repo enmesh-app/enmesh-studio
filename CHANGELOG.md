@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.2](https://github.com/enmesh-app/enmesh-studio/compare/v0.1.1...v0.1.2) (2026-12-13)
+
+
+### Features
+
+* **cad:** adapt saved solids and preserve independent hardware variants ([#48](https://github.com/enmesh-app/enmesh-studio/issues/48)) ([1f4cc30](https://github.com/enmesh-app/enmesh-studio/commit/1f4cc303f8f22c1ba10aa674c7657bc7e581a2ed))
+* **cad:** build and revise parametric parts without AI ([#41](https://github.com/enmesh-app/enmesh-studio/issues/41)) ([c39e907](https://github.com/enmesh-app/enmesh-studio/commit/c39e907db8d0e11de1675b8ac7f85a46c181739f))
+* **cad:** classify SolidCraft step errors before optional Jev review ([#30](https://github.com/enmesh-app/enmesh-studio/issues/30)) ([a032b02](https://github.com/enmesh-app/enmesh-studio/commit/a032b029ee973163d5cc8c0934e753bede371ff6))
+* **cad:** edit and measure live solid previews before saving ([#46](https://github.com/enmesh-app/enmesh-studio/issues/46)) ([482470b](https://github.com/enmesh-app/enmesh-studio/commit/482470b2fa3ac8d6be1623160b4e1a3143502c7e))
+* **cad:** link sketch dimensions and add mechanical operations ([#47](https://github.com/enmesh-app/enmesh-studio/issues/47)) ([b9bc291](https://github.com/enmesh-app/enmesh-studio/commit/b9bc291efcc7ef86e536090ac5dbc29ebfbdf971))
+* **cad:** review fit and export revision-bound slice outcomes ([#49](https://github.com/enmesh-app/enmesh-studio/issues/49)) ([3cf6619](https://github.com/enmesh-app/enmesh-studio/commit/3cf6619a9c0dcb6a0979f64e4e46783e824af94a))
+* **cad:** slice selected assembly bodies and audit external MCP calls ([#33](https://github.com/enmesh-app/enmesh-studio/issues/33)) ([0513e8e](https://github.com/enmesh-app/enmesh-studio/commit/0513e8ef443d249e45968b0dd86c359b019db9ac))
+* **cad:** support interchangeable vision providers in Studio ([#32](https://github.com/enmesh-app/enmesh-studio/issues/32)) ([6d17115](https://github.com/enmesh-app/enmesh-studio/commit/6d17115e66e9705811d9cf7c4943bf208489214a))
+* **studio:** match Hub model views and mark selected assembly bodies ([#35](https://github.com/enmesh-app/enmesh-studio/issues/35)) ([c1e200a](https://github.com/enmesh-app/enmesh-studio/commit/c1e200a6351cd2ed678963236c56fe462e92b139))
+* **studio:** package the local workbench and recover desktop edits ([#54](https://github.com/enmesh-app/enmesh-studio/issues/54)) ([425e85d](https://github.com/enmesh-app/enmesh-studio/commit/425e85d99113e0f93c6ba3d6b0c8ad53d9bbcf72))
+* **web:** choose a local slicer or review desktop G-code ([#51](https://github.com/enmesh-app/enmesh-studio/issues/51)) ([07dce59](https://github.com/enmesh-app/enmesh-studio/commit/07dce599637d838bdb2b9bbeeb4efd0bccbb505a))
+
 ## [0.1.1](https://github.com/enmesh-app/enmesh-studio/compare/v0.1.0...v0.1.1) (2026-12-07)
 
 
