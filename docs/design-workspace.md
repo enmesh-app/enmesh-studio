@@ -220,3 +220,51 @@ Change the variant name and dimensions.
 Save a new revision.
 Use the revision list to reopen either variant or export each one.
 Each variant rebuilds from its source, so a revised cut replaces the earlier cut.
+
+## Review a case and lid
+
+1. Open a saved revision.
+2. Select Fit and print review.
+3. Enter your printer, material, nozzle diameter and build volume.
+4. Set the clearance for this material and fit.
+5. Select another design and revision under Compare with.
+6. Adjust the three shifts to position the second part.
+7. Select Inspect fit.
+8. If the bounds overlap, inspect the faces in the model views.
+9. To place the second part above the first, select Center and stack with clearance.
+10. Inspect the fit again.
+11. Choose a part and select Prepare selected revision.
+12. Review the profile before you slice.
+
+The dashed sketch outline and the colored comparison boxes show outer limits.
+The shifts apply only to the comparison.
+The build volume applies to each part in its saved orientation.
+A negative gap means that the outer limits overlap on that axis.
+Hollow or nested parts can share space inside these limits.
+Measure critical faces and make a test print.
+
+Studio samples the mesh along three axes.
+The review flags a sample thinner than two nozzle widths.
+The samples can miss thin ribs or angled walls.
+For large or missing meshes, measure the walls manually.
+Studio does not predict shrinkage or generate supports.
+Review the paths in your slicer.
+
+## Record a slice review in Hub
+
+1. Prepare a slice from a saved revision.
+2. Read the findings in Job review.
+3. Choose Reviewed or Needs changes.
+4. Select Export review for Hub.
+5. Open your named build in Hub.
+6. Open Studio reviews and choose the JSON file.
+7. Compare the revision, variant, profile and file identifiers with Studio.
+8. Name the part or choose its previous name.
+9. Link the review or accept the change.
+
+The file contains identifiers and review details.
+It contains no model or G-code.
+Studio compares the saved model and G-code with their recorded hashes before export.
+Hub treats the file as a manual record.
+The review leaves previous prints and assembly progress unchanged.
+It sends no job to a printer.
