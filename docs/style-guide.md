@@ -38,3 +38,11 @@ Suite logos live in `docs/assets/logos/`:
 - State exact observed behavior and never imply that a completed slice proves physical printer results.
 - Describe SolidCraft (`solidcore`), OrcaSlicer, Manyfold, and Printbuddy as independent external tools integrated over CLI and HTTP APIs. Never call them partners.
 - Follow [CONTRIBUTING.md](../CONTRIBUTING.md#conventional-commits) for every commit and PR title.
+
+## Model views
+
+Hub and Studio use the [same gear](https://github.com/enmesh-app/enmesh/blob/main/docs/assets/enmesh-gear.stl) for comparison. In print coordinates, Z points up. The camera looks toward the center from the direction (8, -12, 11) with a roll of -0.44 radians.
+
+Both apps use a dark grid, a teal surface, light from the upper left, and a cool rim light. Amber labels show width, depth, and height in millimeters. On an assembly, an amber box marks the selected body. The footer keeps the overall size visible.
+
+Studio draws the model from local CAD data. Dense models can use a detailed image at the home angle. Rotation uses the smaller mesh. If the render exceeds its limit, Studio keeps the smaller mesh and measured dimensions. Select the model and use the left or right arrow to rotate it. Press Home to reset the view.

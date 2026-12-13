@@ -1,3 +1,4 @@
+import base64
 import struct
 import tempfile
 import unittest
@@ -6,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from workbench.visual_views import (HEIGHT, PANEL, PANEL_HEIGHT, WIDTH, RenderBudgetExceeded,
-                                    render_inspected_views, render_views)
+                                    render_inspected_views, render_views, studio_preview)
 
 
 class VisualViewTests(unittest.TestCase):
@@ -26,6 +27,23 @@ class VisualViewTests(unittest.TestCase):
         rows = zlib.decompress(compressed)
         return [rows[y * (WIDTH * 3 + 1) + 1:(y + 1) * (WIDTH * 3 + 1)]
                 for y in range(HEIGHT)]
+
+    def test_home_angle_preserves_teal_silhouette_and_respects_render_budget(self):
+        face = ((0, 0, 0), (40, 0, 0), (0, 17, 0))
+        args = ([face], [0, 0, 0], [40, 17, 0])
+        encoded = studio_preview(*args)
+        self.assertEqual(encoded, studio_preview(*args))
+        image = base64.b64decode(encoded, validate=True)
+        self.assertEqual(struct.unpack_from('>II', image, 16), (PANEL, PANEL_HEIGHT))
+        rows = zlib.decompress(image[41:-16])
+        teal = sum(1 for y in range(PANEL_HEIGHT) for x in range(PANEL)
+                   if rows[(PANEL * 3 + 1) * y + x * 3 + 2] > 90)
+        self.assertGreater(teal, 4000)
+        self.assertLess(teal, PANEL * PANEL_HEIGHT // 2)
+        with patch('workbench.visual_views.MAX_RASTER_PIXELS', 5):
+            self.assertIsNone(studio_preview(*args))
+        with patch('workbench.visual_views.MAX_FACETS', 0):
+            self.assertIsNone(studio_preview(*args))
 
     def test_four_views_come_from_the_stl_and_are_repeatable(self):
         # An asymmetric wedge gives each camera a different silhouette.

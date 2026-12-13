@@ -1,5 +1,6 @@
 """Render bounded, single-color views of the printable STL for design review."""
 
+import base64
 import math
 import struct
 import zlib
@@ -80,20 +81,23 @@ def _chunk(kind, payload):
             struct.pack('>I', zlib.crc32(kind + payload) & 0xffffffff))
 
 
-def _png(rgb):
-    raw = b''.join(b'\0' + rgb[y * WIDTH * 3:(y + 1) * WIDTH * 3]
-                   for y in range(HEIGHT))
+def _png(rgb, width=WIDTH, height=HEIGHT):
+    raw = b''.join(b'\0' + rgb[y * width * 3:(y + 1) * width * 3]
+                   for y in range(height))
     return (b'\x89PNG\r\n\x1a\n' +
-            _chunk(b'IHDR', struct.pack('>IIBBBBB', WIDTH, HEIGHT, 8, 2, 0, 0, 0)) +
+            _chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) +
             _chunk(b'IDAT', zlib.compress(raw, 6)) + _chunk(b'IEND', b''))
 
 
-def _render_panel(rgb, triangles, bounds, index, view, pixel_budget):
+def _render_panel(rgb, triangles, bounds, index, view, pixel_budget, *, studio=False):
     column = index % 2
     row = index // 2
     toward = _unit(view)
     right = _unit(_cross((0, 0, 1), toward))
     up = _cross(toward, right)
+    if studio:
+        right = tuple(x * math.cos(-0.44) + y * math.sin(-0.44) for x, y in zip(right, up))
+        up = _cross(toward, right)
     center = tuple((low + high) / 2 for low, high in bounds)
     corners = [(x, y, z) for x in (bounds[0][0], bounds[0][1])
                for y in (bounds[1][0], bounds[1][1])
@@ -103,10 +107,23 @@ def _render_panel(rgb, triangles, bounds, index, view, pixel_budget):
     if min(extent_x, extent_y) < 0 or max(extent_x, extent_y) <= 0:
         raise ValueError('The model has no visible extent.')
     scale = min(348 / max(extent_x, 1e-9), 278 / max(extent_y, 1e-9))
+    if studio:
+        # Fit the projected silhouette. A rotated bounding box leaves too much space on round parts.
+        max_x = max_y = 1e-9
+        for tri in triangles:
+            for x, y, z in tri:
+                x, y, z = x - center[0], y - center[1], z - center[2]
+                max_x = max(max_x, abs(x * right[0] + y * right[1] + z * right[2]))
+                max_y = max(max_y, abs(x * up[0] + y * up[1] + z * up[2]))
+        scale = min(182 / max_x, 149 / max_y)
     ox = column * PANEL + PANEL / 2
     oy = row * PANEL_HEIGHT + PANEL_HEIGHT / 2 + 8
     zbuffer = [-math.inf] * (PANEL * PANEL_HEIGHT)
     light = _unit(tuple(toward[i] - 0.60 * right[i] + 1.10 * up[i] for i in range(3)))
+    if studio:
+        light = _unit((-4, -5, 9))
+        rim = _unit((3, 5, 4))
+        gloss = _unit(tuple(a + b for a, b in zip(rim, toward)))
     for triangle in triangles:
         vertices = []
         for vertex in triangle:
@@ -130,8 +147,15 @@ def _render_panel(rgb, triangles, bounds, index, view, pixel_budget):
         edge1 = tuple(b - a for a, b in zip(triangle[0], triangle[1]))
         edge2 = tuple(c - a for a, c in zip(triangle[0], triangle[2]))
         normal = _unit(_cross(edge1, edge2))
-        shade = 0.48 + 0.52 * max(0, _dot(normal, light))
-        color = (int(124 * shade), int(167 * shade), int(184 * shade))
+        if studio:
+            side = 1 if _dot(normal, toward) >= 0 else -1
+            shade = 0.25 + 0.58 * max(0, side * _dot(normal, light)) + 0.37 * max(0, side * _dot(normal, rim))
+            specular = max(0, side * _dot(normal, gloss)) ** 32
+            color = tuple(min(255, int(base * shade + shine * specular))
+                          for base, shine in ((38, 114), (202, 72), (182, 76)))
+        else:
+            shade = 0.48 + 0.52 * max(0, _dot(normal, light))
+            color = (int(124 * shade), int(167 * shade), int(184 * shade))
         for y in range(top, bottom + 1):
             for x in range(left, right_edge + 1):
                 px, py = x + 0.5, y + 0.5
@@ -144,8 +168,21 @@ def _render_panel(rgb, triangles, bounds, index, view, pixel_budget):
                 place = (y - row * PANEL_HEIGHT) * PANEL + x - column * PANEL
                 if depth > zbuffer[place]:
                     zbuffer[place] = depth
-                    offset = (y * WIDTH + x) * 3
+                    offset = (y * (PANEL if studio else WIDTH) + x) * 3
                     rgb[offset:offset + 3] = bytes(color)
+
+
+def studio_preview(triangles: list[tuple], low: list[float], high: list[float]) -> str | None:
+    """Retain detail at the home angle without sending the full mesh to the browser."""
+    if not triangles or len(triangles) > MAX_FACETS:
+        return None
+    rgb = bytearray(PANEL * PANEL_HEIGHT * 3)
+    try:
+        _render_panel(rgb, triangles, list(zip(low, high)), 0, (8, -12, 11),
+                      [min(MAX_RASTER_PIXELS, 4_000_000)], studio=True)
+    except (ValueError, ArithmeticError):
+        return None
+    return base64.b64encode(_png(rgb, PANEL, PANEL_HEIGHT)).decode("ascii")
 
 
 def _render(triangles):
