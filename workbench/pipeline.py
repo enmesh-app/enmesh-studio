@@ -1,4 +1,4 @@
-"""Offline SolidCraft export, OrcaSlicer slicing, and executable G-code review.
+"""Offline SolidCraft export, local slicing, and executable G-code review.
 
 The commands use local installations. No printer protocol is involved.
 """
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -15,6 +16,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from .slicers import command, settings_keys
 from .cad_worker import CadWorkerError, SUPPORTED_DOCUMENT_SUFFIXES, SolidCraftWorker
 
 TOOL_COMMAND = re.compile(r"^T(\d{1,3})$", re.IGNORECASE)
@@ -76,7 +78,7 @@ def inspect_model(source: Path, *, solidcraft: str | None = None) -> dict[str, A
     return report
 
 
-def inspect_gcode(path: Path) -> dict[str, Any]:
+def inspect_gcode(path: Path, *, strict: bool = False) -> dict[str, Any]:
     """Read executable commands while keeping comments out of inferred tool use."""
     if not path.is_file() or path.stat().st_size == 0:
         raise PipelineError("The slicer did not produce a nonempty G-code file.")
@@ -88,8 +90,10 @@ def inspect_gcode(path: Path) -> dict[str, Any]:
     command_count = 0
     motion_count = 0
     extrusion_move_count = 0
-    with path.open("r", encoding="utf-8", errors="replace") as stream:
-        for number, original in enumerate(stream, start=1):
+    with path.open("r", encoding="utf-8-sig", errors="strict" if strict else "replace") as stream:
+        for number, original in enumerate(iter(lambda: stream.readline(65537), ""), start=1):
+            if len(original) > 65536 or "\x00" in original:
+                raise PipelineError("Use plain text G-code with lines up to 65536 characters.")
             executable = original.partition(";")[0].strip()
             if not executable:
                 continue
@@ -120,6 +124,8 @@ def inspect_gcode(path: Path) -> dict[str, Any]:
                             "line": number,
                         }
                     )
+    if any(not math.isfinite(item["celsius"]) for item in temperatures):
+        raise PipelineError("The G-code contains an invalid temperature.")
     if not extrusion_move_count:
         raise PipelineError("The G-code has no coordinated move with an extrusion axis.")
     findings: list[dict[str, str]] = []
@@ -153,7 +159,8 @@ def run_job(
     profile: dict[str, Any],
     *,
     solidcraft: str | None = None,
-    orca: str,
+    orca: str | None = None,
+    prusa: str | None = None,
     inspected_mesh: Path | None = None,
     expected_mesh_sha256: str | None = None,
 ) -> dict[str, Any]:
@@ -173,11 +180,14 @@ def run_job(
     review_path = job_dir / "review.json"
     if output.exists() or review_path.exists():
         raise PipelineError("This job already contains a completed result.")
-    for key in ("name", "machine", "process", "filament"):
+    keys = settings_keys(profile)
+    for key in ("name", *keys):
         if not isinstance(profile.get(key), str) or not profile[key].strip():
             raise PipelineError(f"The profile needs a {key} value.")
-    settings = [Path(profile[key]).expanduser().resolve() for key in ("machine", "process", "filament")]
+    settings = [Path(profile[key]).expanduser().resolve() for key in keys]
     for setting in settings:
+        if profile.get("engine") == "prusa":
+            continue
         if not setting.is_file() or setting.suffix.lower() != ".json" or ";" in str(setting):
             raise PipelineError(f"The selected Orca profile file is missing: {setting.name}")
         try:
@@ -191,7 +201,7 @@ def run_job(
     with tempfile.TemporaryDirectory(prefix="slice-", dir=job_dir) as temporary:
         work = Path(temporary)
         stl = work / "model.stl"
-        sliced = work / "orca"
+        sliced = work / "sliced"
         sliced.mkdir()
         if inspected_mesh is None:
             export_stl(source, stl, solidcraft)
@@ -204,16 +214,8 @@ def run_job(
             shutil.copyfile(inspected_mesh, stl)
         if not stl.is_file() or stl.stat().st_size == 0:
             raise PipelineError("SolidCraft did not produce a nonempty mesh.")
-        command = [
-            orca,
-            str(stl),
-            "--load-settings", f"{settings[0]};{settings[1]}",
-            "--load-filaments", str(settings[2]),
-        ]
-        if profile.get("bed_type"):
-            command.extend(["--curr-bed-type", str(profile["bed_type"])])
-        command.extend(["--arrange", "1", "--slice", "0", "--outputdir", str(sliced)])
-        _run(command, timeout=600)
+        args = command(profile, settings, stl, sliced, orca=orca, prusa=prusa)
+        _run(args, timeout=600)
         outputs = list(sliced.glob("*.gcode"))
         if len(outputs) != 1:
             raise PipelineError(f"The slicer produced {len(outputs)} G-code files. Select one plate explicitly.")
@@ -226,13 +228,14 @@ def run_job(
         report = {
             "status": "review_ready",
             "review_version": 1,
+            "engine": profile.get("engine", "orca"),
             "source": {"name": source.name, "size": source.stat().st_size, "sha256": source_before},
             "mesh": {"name": "source.stl", "sha256": expected_mesh_sha256} if expected_mesh_sha256 else {"name": "model.stl", "sha256": _digest(stl)},
             "artifact": {"name": "output.gcode", "size": generated.stat().st_size, "sha256": _digest(generated)},
             "profile": {
                 "id": profile.get("id"),
                 "name": profile["name"],
-                "settings": {key: {"name": setting.name, "sha256": _digest(setting)} for key, setting in zip(("machine", "process", "filament"), settings)},
+                "settings": {key: {"name": setting.name, "sha256": _digest(setting)} for key, setting in zip(keys, settings)},
                 "bed_type": profile.get("bed_type"),
             },
             "review": evidence,

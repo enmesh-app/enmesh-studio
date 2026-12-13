@@ -27,7 +27,8 @@ from .enmesh_hub import EnmeshHub, EnmeshHubError, EnmeshHubRejected
 from .manyfold import Manyfold, ManyfoldError
 from .manual import FeatureError, build_manual
 from .readiness import preflight, reviewed_slice
-from .pipeline import PipelineError, export_stl, run_job
+from .pipeline import MAX_REVIEW_BYTES, PipelineError, export_stl, inspect_gcode, run_job
+from .slicers import ENGINES, EXTERNAL, settings_keys, validate_prusa
 from .printbuddy import Printbuddy, PrintbuddyError, PrintbuddyPending
 from .profile_store import ProfileStore
 from .projects import CadSettings, ProjectBusyError, ProjectRequestConflictError, ProjectUnavailableError, ProjectStore
@@ -95,12 +96,14 @@ def _load_profiles(path: Path) -> dict[str, dict]:
             raise ValueError(f"Duplicate profile ID: {identifier}")
         if not isinstance(name, str) or not name.strip() or len(name) > 120:
             raise ValueError("Each profile needs a short name")
-        for key in ("machine", "process", "filament"):
+        for key in settings_keys(profile):
             value = profile.get(key)
             if not isinstance(value, str) or not Path(value).is_absolute():
                 raise ValueError(f"Profile {identifier} needs an absolute {key} path")
             if not Path(value).is_file():
                 raise ValueError(f"Profile {identifier} {key} file does not exist")
+        if profile.get("engine") == "prusa":
+            validate_prusa(Path(profile["config"]))
         bed_type = profile.get("bed_type")
         if bed_type is not None and (not isinstance(bed_type, str) or len(bed_type) > 120):
             raise ValueError(f"Profile {identifier} has an invalid bed type")
@@ -109,8 +112,8 @@ def _load_profiles(path: Path) -> dict[str, dict]:
 
 
 class JobStore:
-    def __init__(self, data_dir: Path, profiles: dict[str, dict], solidcraft: str | None, orca: str,
-                 catalog_root: Path | None = None, catalog_version: str = ""):
+    def __init__(self, data_dir: Path, profiles: dict[str, dict], solidcraft: str | None, orca: str | None,
+                 catalog_root: Path | None = None, catalog_version: str = "", prusa: str | None = None):
         self.data_dir = data_dir.expanduser().resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.data_dir.chmod(0o700)
@@ -130,6 +133,7 @@ class JobStore:
             self._lock_file.close()
             raise
         self.orca = orca
+        self.prusa = prusa
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="print-job")
         self.lock = threading.RLock()
         self.printbuddy_origin = None
@@ -244,6 +248,9 @@ class JobStore:
         with self.profile_settings.lock:
             if profile_id not in self.profiles:
                 raise ValueError("Unknown profile")
+            engine = self.profiles[profile_id].get("engine", "orca")
+            if not {"orca": self.orca, "prusa": self.prusa}.get(engine):
+                raise ValueError("This local slicer is unavailable. Choose another profile or use file exchange.")
             path = self.data_dir / identifier
             path.mkdir(mode=0o700)
             source = path / source_filename
@@ -252,8 +259,9 @@ class JobStore:
                 if mesh_bytes is not None:
                     (path / "source.stl").write_bytes(mesh_bytes)
                 snapshot = self.profiles[profile_id].copy()
-                for key in ("machine", "process", "filament"):
-                    destination = path / f"{key}.json"
+                for key in settings_keys(snapshot):
+                    suffix = Path(snapshot[key]).suffix.lower() if engine == "prusa" else ".json"
+                    destination = path / (key + suffix)
                     shutil.copyfile(snapshot[key], destination)
                     snapshot[key] = str(destination)
                 _write_json(path / "profile.json", snapshot)
@@ -267,6 +275,7 @@ class JobStore:
             "source_file": source_filename,
             "source_name": Path(file_name).name,
             "profile_id": profile_id,
+            "engine": engine,
             "profile_name": profile_name,
             "status": "queued",
             "created_at": _timestamp(),
@@ -282,6 +291,46 @@ class JobStore:
         with self.lock:
             _write_json(path / "job.json", job)
         self.executor.submit(self._process, identifier)
+        return job
+
+    def import_gcode(self, stream, size: int, slicer: str, source: bytes, revision: dict) -> dict:
+        """Review an operator-linked file without a slicer, printer or mutable source."""
+        if slicer not in EXTERNAL or not 0 < size <= MAX_REVIEW_BYTES:
+            raise ValueError("Choose a slicer and a G-code file up to 256 MiB.")
+        identifier = uuid.uuid4().hex
+        with tempfile.TemporaryDirectory(dir=self.data_dir, prefix=".review-") as folder:
+            path = Path(folder) / identifier
+            path.mkdir(mode=0o700)
+            gcode = path / "output.gcode"
+            digest = hashlib.sha256()
+            remaining = size
+            with gcode.open("wb") as output:
+                while remaining:
+                    block = stream.read(min(1024*1024, remaining))
+                    if not block:
+                        raise ValueError("The G-code upload ended early.")
+                    if b"\0" in block or (remaining == size and block.startswith((b"GCDE", b"PK\x03\x04"))):
+                        raise ValueError("Export plain text G-code. Binary and archive files need conversion.")
+                    output.write(block)
+                    digest.update(block)
+                    remaining -= len(block)
+            evidence = inspect_gcode(gcode, strict=True)
+            evidence["findings"].insert(0, {"level": "unknown", "message":
+                "You linked this file manually. Compare the part, material and printer with the revision."})
+            (path / "source.sc").write_bytes(source)
+            source_digest = hashlib.sha256(source).hexdigest()
+            label = "External · " + slicer + " · manual link"
+            report = {"status": "review_ready", "review_version": 1, "engine": "external",
+                      "source": {"name": "source.sc", "size": len(source), "sha256": source_digest},
+                      "artifact": {"name": "output.gcode", "size": size, "sha256": digest.hexdigest()},
+                      "profile": {"name": label, "settings": {}}, "review": evidence}
+            now = _timestamp()
+            job = dict(id=identifier, status="ready", source_name="Revision "+revision["revision_id"][:8],
+                       source_revision=revision, source_file="source.sc", source_sha256=source_digest,
+                       profile_name=label, engine="external", review=report, created_at=now, updated_at=now)
+            _write_json(path / "review.json", report)
+            _write_json(path / "job.json", job)
+            os.rename(path, self.data_dir / identifier)
         return job
 
     def retry(self, identifier: str) -> dict:
@@ -333,6 +382,7 @@ class JobStore:
                 json.loads((path / "profile.json").read_text(encoding="utf-8")),
                 solidcraft=self.solidcraft,
                 orca=self.orca,
+                prusa=self.prusa,
                 inspected_mesh=mesh, expected_mesh_sha256=job["mesh_sha256"],
             )
             if not isinstance(review, dict) or not (path / "output.gcode").is_file():
@@ -407,6 +457,7 @@ class LocalServer(ThreadingHTTPServer):
         super().__init__(address, LocalHandler)
         self.store = store
         self.preview_slot = threading.Lock()
+        self.review_slot = threading.Lock()
         self.projects = ProjectStore(store.data_dir, store.solidcraft)
         self.desktop = DesktopExchange(self.projects, Path(desktop_dir)) if desktop_dir else None
 
@@ -578,7 +629,9 @@ class LocalHandler(BaseHTTPRequestHandler):
                              for p in self.server.store.profile_settings.list()["profiles"]])
         elif path == "/api/settings/profiles":
             if self._require_role(maker=True):
-                self._json(200, self.server.store.profile_settings.list())
+                store = self.server.store
+                local = [key for key in ENGINES if getattr(store, key)]
+                self._json(200, {**store.profile_settings.list(), "engines": local, "external": EXTERNAL})
         elif path == "/api/settings/presets":
             if not self._require_role(maker=True):
                 return
@@ -766,6 +819,8 @@ class LocalHandler(BaseHTTPRequestHandler):
                 job = self.server.store.get(job_id)
                 if job.get("status") != "ready":
                     raise ValueError("The slice is not ready for Enmesh Hub.")
+                if job.get("engine") == "external":
+                    raise ValueError("Export the manual review for Hub instead of attaching external G-code.")
                 if job.get("source_revision") != {"project_id": project_id, "revision_id": revision_id}:
                     raise ValueError("The slice job does not belong to this revision.")
                 job_dir = self.server.store.job_path(job_id)
@@ -1079,6 +1134,34 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._error(404, "Revision not found")
             except ValueError as exc:
                 self._error(400, str(exc))
+        elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/revisions/[0-9a-f]{32}/gcode", path):
+            parts = path.split("/")
+            if self.headers.get("Content-Type") != "application/octet-stream":
+                self._error(415, "Upload the G-code as bytes.")
+                return
+            if not self.server.review_slot.acquire(blocking=False):
+                self._error(503, "Another review is in progress. Try again shortly.")
+                return
+            try:
+                if any(len(self.headers.get_all(key, [])) != 1 for key in
+                       ("Content-Length", "X-Source-SHA256", "X-Slicer")):
+                    raise ValueError("Specify one file length, revision hash and slicer.")
+                source = self.server.projects.model_bytes(parts[3], parts[5])
+                if self.headers["X-Source-SHA256"] != hashlib.sha256(source).hexdigest():
+                    raise ValueError("Reopen the selected revision before you link G-code.")
+                job = self.server.store.import_gcode(self.rfile, int(self.headers["Content-Length"]),
+                    self.headers["X-Slicer"], source, {"project_id": parts[3], "revision_id": parts[5]})
+                self._json(201, job)
+            except FileNotFoundError:
+                self._error(404, "Revision not found")
+            except UnicodeError:
+                self._error(400, "Export UTF-8 text G-code from your slicer.")
+            except (ValueError, PipelineError) as exc:
+                self._error(400, str(exc))
+            except OSError:
+                self._error(422, "Studio could not save the review.")
+            finally:
+                self.server.review_slot.release()
         elif path in ("/api/readiness", "/api/review-export"):
             try:
                 request = self._json_body()
@@ -1125,7 +1208,7 @@ class LocalHandler(BaseHTTPRequestHandler):
             finally:
                 self.server.preview_slot.release()
             self._json(200, response)
-        elif path in ("/api/models/preview", "/api/models/adapt"):
+        elif path in ("/api/models/preview", "/api/models/adapt", "/api/models/mesh"):
             if self.headers.get("Content-Type", "").split(";", 1)[0] != "application/octet-stream":
                 self._error(415, "Use a binary CAD model upload")
                 return
@@ -1156,6 +1239,16 @@ class LocalHandler(BaseHTTPRequestHandler):
                         error_response = (400, "The model upload was incomplete.")
                     else:
                         model.write_bytes(content)
+                        if path == "/api/models/mesh":
+                            if hashlib.sha256(content).hexdigest() != self.headers.get("X-Source-SHA256"):
+                                raise ValueError("Preview the same model before export.")
+                            target = Path(temporary) / "selection.stl"
+                            selection = self.headers.get("X-CAD-Selection")
+                            if selection is not None and not re.fullmatch(r"plate|body:[1-9][0-9]{0,2}", selection):
+                                raise ValueError("Choose a body or the entire plate.")
+                            self.server.store.cad.worker().export_mesh(model, target, selection=selection)
+                            self._response(200, target.read_bytes(), "model/stl")
+                            return
                         if path == "/api/models/adapt":
                             if hashlib.sha256(content).hexdigest() != self.headers.get("X-Source-SHA256"):
                                 raise ValueError("Preview the same file before you adapt it.")
@@ -1215,13 +1308,13 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._error(409, str(exc))
 
 
-def serve(profiles_path: Path | None, data_dir: Path, solidcraft: str | None, orca: str, port: int = 8765, *,
+def serve(profiles_path: Path | None, data_dir: Path, solidcraft: str | None, orca: str | None, port: int = 8765, *,
           listen="127.0.0.1", public_origin=None, trusted_proxy=None,
-          catalog_root: Path | None = None, catalog_version: str = "") -> None:
+          catalog_root: Path | None = None, catalog_version: str = "", prusa: str | None = None) -> None:
     if port < 0 or port > 65535:
         raise ValueError("Port must be between 0 and 65535")
     profiles = _load_profiles(profiles_path) if profiles_path is not None else {}
-    store = JobStore(data_dir, profiles, solidcraft, orca, catalog_root, catalog_version)
+    store = JobStore(data_dir, profiles, solidcraft, orca, catalog_root, catalog_version, prusa=prusa)
     server = LocalServer((listen, port), store, public_origin=public_origin, trusted_proxy=trusted_proxy)
     print(f"{APP_NAME} listening on http://{listen}:{server.server_port}/", flush=True)
     try:

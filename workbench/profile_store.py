@@ -80,6 +80,7 @@ class ProfileStore:
             rows = []
             for identifier, profile in self.profiles.items():
                 row = {"id": identifier, "name": profile["name"], "source": self.sources[identifier]}
+                row["engine"] = profile.get("engine", "orca")
                 if identifier in self.managed_items:
                     row["selections"] = self.managed_items[identifier]["provenance"]["selections"]
                 rows.append(row)

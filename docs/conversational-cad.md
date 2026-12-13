@@ -1,6 +1,6 @@
 # Conversational SolidCraft authoring
 
-A maker describes a part, inspects its measured geometry, and requests changes in the same conversation. Each accepted build saves an editable `.sc` design, a `.step` interchange file, and a checked `.stl` mesh. The maker can slice any saved revision with an installed profile.
+A maker describes a part, inspects its measured geometry, and requests changes in the same conversation. Each accepted build saves an editable `.sc` design, a `.step` interchange file, and a checked `.stl` mesh. The maker can use a local profile or [a desktop slicer](design-workspace.md#use-a-desktop-slicer).
 
 ## Product boundary
 
@@ -25,7 +25,7 @@ The current workflow targets single closed solids (`body_count == 1`, `closed ==
 | SolidCraft worker (`cad_worker/solidcraft.py`) | JSON script, optional parent `.sc` or `.step`, dimension checks | Reject forbidden commands, run `solidcraft-cli`, run `solidcraft eval`, and measure STL probes. |
 | Visual review (`visual_views.py`, `typesafe_gate.py`) | Exported STL or bounded `<= 2500`-face preview | Render monochrome views, score silhouette fidelity, and trigger local repair or recomposition on failure. |
 | Project store (`projects.py`) | Tested `.sc`, `.step`, `.stl`, `program.json`, report | Commit immutable revision records with SHA-256 digests and parent lineage. |
-| Slice pipeline (`pipeline.py`, `web.py`) | Selected `.sc` or `.step` revision, profile snapshot | Check source and mesh digests, slice via OrcaSlicer, and inspect executable G-code commands. |
+| Slice pipeline (`pipeline.py`, `web.py`) | Selected `.sc` or `.step` revision, profile snapshot | Check source and mesh digests, slice with the selected local engine, and inspect executable G-code commands. |
 
 Keep binary model files, credentials, machine profiles, unrelated projects, and raw worker stderr local. Treat all feature labels and worker error messages as untrusted data.
 

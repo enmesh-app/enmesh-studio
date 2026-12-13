@@ -2,7 +2,7 @@
 
 # Enmesh Studio
 
-Sketch a part, edit its dimensions and prepare a slice with OrcaSlicer. The entire workflow runs locally without AI.
+Sketch a part, edit its dimensions and choose where to slice it. The entire workflow runs locally without AI.
 
 [Website](https://enmesh.app) · [Documentation](https://enmesh.app/docs/studio/) · [Enmesh Hub](https://github.com/enmesh-app/enmesh) · [Quick Start](#quick-start).
 
@@ -16,7 +16,7 @@ Start with a blank sketch, a template or an existing SolidCraft or STEP file. Th
 - Studio identifies common SolidCraft errors locally. You can [enable Jev for unfamiliar failures](docs/configuration.md#optional-solidcraft-error-classification).
 - Open any revision for desktop editing and sync child revisions back into the same project.
 - Pick machines, nozzles, processes, and filaments from your local OrcaSlicer preset catalog or import custom JSON presets without altering desktop slicer files.
-- Save a full review report with each slice recording source revision, preset snapshots, parsed G-code data, and SHA-256 checksums.
+- Review tools and temperatures in G-code. Local jobs keep a copy of the profile.
 - Run locally on loopback with zero external services, or place an HTTPS proxy in front with optional OIDC (`viewer` and `maker` group roles).
 - Push `.sc`, `.step`, and `.stl` revisions to Enmesh Hub (or Manyfold), and send byte-matched G-code to external tools such as Printbuddy.
 
@@ -24,8 +24,26 @@ Start with a blank sketch, a template or an existing SolidCraft or STEP file. Th
 
 1. Open Sketch to create a part or import a SolidCraft or STEP file.
 2. Review dimensions and revise the sketch or open the `.sc` document for local editing.
-3. Select a saved OrcaSlicer profile in the browser and slice G-code with a snapshot of all preset files.
+3. Choose a local profile or download the model for your desktop slicer.
 4. Review the slice report, download G-code, save the revision to Enmesh Hub, or upload the slice to your library.
+
+## Slicer compatibility
+
+Studio can run a slicer on the server or exchange files with a desktop slicer.
+For a built-in preset browser, we recommend OrcaSlicer.
+
+| Slicer | Run from Studio | Use on the desktop |
+| --- | --- | --- |
+| OrcaSlicer | Yes, with browser or server profiles | Open STL |
+| PrusaSlicer | Yes, with a server profile | Open STL |
+| Bambu Studio, UltiMaker Cura, Anycubic Slicer Next | File exchange only | Open STL |
+| Other slicers | File exchange only | Open a supported STL or STEP file |
+
+We tested local slicing with OrcaSlicer 2.5.3 and PrusaSlicer 3.0.0-alpha11.
+Desktop review needs plain text G-code.
+Studio records the revision you select and the file hash.
+Only you can establish which model an external slicer used.
+See [desktop review](docs/design-workspace.md#use-a-desktop-slicer) and [local setup](docs/configuration.md#local-slicers).
 
 ## The Enmesh Suite
 
@@ -35,11 +53,11 @@ Start with a blank sketch, a template or an existing SolidCraft or STEP file. Th
 | <img src="docs/assets/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | Enmesh Capture | Browser extension for saving models, attributions, and Patreon or Tribes packs | In Progress |
 | <img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | Enmesh Studio (this repo) | Local CAD workbench with optional conversation and Enmesh Hub exports | Active |
 
-Enmesh Studio connects with SolidCraft (`solidcore`), OrcaSlicer, Manyfold, and Printbuddy over CLI commands and open HTTP APIs. Enmesh is independent and is not affiliated with or endorsed by those projects.
+Enmesh Studio connects with SolidCraft (`solidcore`), OrcaSlicer, PrusaSlicer, Manyfold, and Printbuddy over CLI commands and open HTTP APIs. Enmesh is independent and is not affiliated with or endorsed by those projects.
 
 ## Quick Start
 
-Prerequisites: Python 3.11+, `solidcraft-cli` (or `uvx solidcraft`), and an installed `OrcaSlicer` binary. SolidCraft and OrcaSlicer remain separate external programs under their own licenses.
+Install Python 3.11 or later and `solidcraft-cli` (or `uvx solidcraft`). You can start Studio without a slicer.
 
 ```bash
 git clone https://github.com/enmesh-app/enmesh-studio.git
@@ -48,7 +66,6 @@ cd enmesh-studio
 # Start Enmesh Studio on loopback
 python3 -m workbench \
   --data-dir /path/to/studio-data \
-  --orca /path/to/OrcaSlicer \
   --port 8765
 ```
 
@@ -57,7 +74,7 @@ You only need a model provider for conversation.
 
 If `solidcraft-cli` and `uvx` sit outside `PATH`, pass `--solidcraft /path/to/solidcraft-cli` or set `STUDIO_SOLIDCRAFT_BIN`.
 
-Open `http://127.0.0.1:8765/`. Select Sketch and then Open workbench. Save a printer profile before you slice. See the [Documentation](#documentation) guides below for catalog, OIDC, desktop, and Hub steps.
+Open `http://127.0.0.1:8765/`. Select Sketch and then Open workbench. Save a revision and select Prepare slice. See the [Documentation](#documentation) guides below for catalog, OIDC, desktop, and Hub steps.
 
 ## Documentation
 
@@ -93,7 +110,8 @@ enmesh-studio/
 │   ├── desktop_exchange.py # Desktop .sc round-trip exchange
 │   ├── manyfold.py         # Enmesh Hub / Manyfold v0 upload client
 │   ├── orca_catalog.py     # Offline OrcaSlicer preset catalog
-│   ├── pipeline.py         # SolidCraft -> OrcaSlicer slice pipeline & review report
+│   ├── pipeline.py         # Mesh export and slice review
+│   ├── slicers.py          # Local slicer commands
 │   ├── printbuddy.py       # Byte-verified Printbuddy G-code handoff client
 │   └── web.py              # HTTP server & API routes
 ├── desktop/                # Desktop companion exchange documentation
