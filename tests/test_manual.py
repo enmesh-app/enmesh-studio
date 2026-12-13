@@ -225,3 +225,44 @@ class MechanicalTests(unittest.TestCase):
             compile_design(d)
         d["features"][-1]["enabled"] = False
         self.assertEqual(len(json.loads(compile_design(d))["commands"]), 255)
+
+
+class VariantTests(unittest.TestCase):
+    def test_independent_variants_use_the_exact_original_and_reject_cross_project_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = LocalWorker()
+            store = ProjectStore(Path(directory), worker=worker)
+            self.addCleanup(store.close)
+            pid = store.create()["id"]
+            first = store.start_run(pid, "Plate", None, "original", wait=True, manual=example())
+            original = first["revision_id"]
+            model = store.model_bytes(pid, original)
+            source = store.get(pid)["revisions"][0]
+            design = example()
+            design["features"].pop(0)
+            design["base"] = {"project": pid, "revision": original, "sha256": source["source_sha256"]}
+            other = store.create()["id"]
+            with self.assertRaisesRegex(ValueError, "this project"):
+                store.start_run(other, "Other", None, "bad", manual=design)
+            with self.assertRaisesRegex(ValueError, "differs"):
+                store.design_base(dict(design, base=dict(design["base"], sha256="a"*64)))
+            def adapt(program, parent, output, checks, *, inspect_results, interactive):
+                self.assertEqual(parent.read_bytes(), model)
+                inspect_results([{"volume": 100, "bodies": [{}]}]+[{}]*4+[{"volume": 90, "bodies": [{}]}])
+                for ext in ("sc", "stl", "step"):
+                    (output / ("model."+ext)).write_bytes(program.encode())
+                return {"measurements": worker.measurements}
+            worker.build = adapt
+            head = original
+            for name, size in (("Wide", 12), ("Narrow", 8)):
+                design.update(variant=name)
+                design["features"][0].update(diameter=size, basis="measured")
+                run = store.start_run(pid, name, original, name, wait=True, manual=design, expected_head=head)
+                self.assertEqual(run["state"], "ready")
+                head = run["revision_id"]
+            _, wide, narrow = store.get(pid)["revisions"]
+            self.assertEqual([r["parent_id"] for r in (wide, narrow)], [original, original])
+            self.assertNotEqual(wide["source_sha256"], narrow["source_sha256"])
+            self.assertEqual(wide["manual"]["variant"], "Wide")
+            self.assertEqual(narrow["manual"]["features"][0]["diameter"], 8)
+            self.assertEqual(store.model_bytes(pid, original), model)

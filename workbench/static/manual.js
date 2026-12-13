@@ -73,7 +73,7 @@ function createManualEditor(svg, save) {
     }
   }
 
-  let state, key, undo = [], redo = [], scale = 4, parts, saving = false, retry;
+  let state, key, bounds, undo = [], redo = [], scale = 4, parts, saving = false, retry;
   const current = () => state.design.features[state.index];
   const value = input => sketchValue(input,state.design);
   const parse = text => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(text) : text.trim();
@@ -104,6 +104,20 @@ function createManualEditor(svg, save) {
   };
   dialog.oncancel = event => { if (saving) event.preventDefault(); };
   el('Name').onchange = e => change(()=>state.design.name=e.target.value,false);
+  el('Variant').onchange=e=>change(()=>{
+    const name=e.target.value.trim();
+    if(name) state.design.variant=name;else delete state.design.variant;
+  },false);
+  el('Insert').onclick=()=>{
+    const plane=current().plane;
+    const feature={
+      cutout:box(12,6,5,{operation:'cut',plane}),
+      mount:bore(3,5,{gap:.35,plane}),
+      boss:profile('circle',{diameter:8,depth:6,plane}),
+      pocket:box(20,14,2,{operation:'cut',plane})
+    }[el('Edit').value];
+    insert(feature);
+  };
   el('Apply').onclick = () => {
     change(()=>state={design:template(el('Template').value),index:0});
     frame();
@@ -227,7 +241,7 @@ function createManualEditor(svg, save) {
       init?.(v);
     },options);
     select('Method','revolve',[['Extrude',''],['Revolve 360° · X','x'],['Revolve 360° · Y','y']]).disabled=!!f.edge || 'wall' in f || 'seat' in f;
-    if(!f.revolve && f.shape==='rectangle' && state.index===0 && f.plane==='XY'){
+    if(!state.design.base && !f.revolve && f.shape==='rectangle' && state.index===0 && f.plane==='XY'){
       select('Corners','edge',[['Square',''],['Fillet','fillet'],['Chamfer','chamfer']],v=>{
         if(v) f.corner??=2;else delete f.corner;
       });
@@ -251,6 +265,9 @@ function createManualEditor(svg, save) {
   function render() {
     const {design,index}=state, f=current();
     el('Name').value=design.name;
+    el('Variant').value=design.variant||'';
+    el('Base').textContent=design.base?'Source revision '+design.base.revision.slice(0,8)+' · The sketch shows your edits. Solid shows the complete part.':'';
+    for(const id of ['From','Template','Apply']) el(id).hidden=Boolean(design.base);
     const list=el('List');
     list.replaceChildren();
     design.features.forEach((item,i)=>{
@@ -263,7 +280,7 @@ function createManualEditor(svg, save) {
     el('Down').disabled=index===design.features.length-1 || (fixed && index===0);
     el('Delete').disabled=design.features.length===1;
     el('Toggle').textContent=f.enabled?'Suppress':'Enable';
-    el('Hardware').textContent=f.hardware?'Based on '+f.hardware+'. Review each dimension.':'';
+    el('Hardware').textContent=f.hardware?'Reference estimate · '+f.hardware+'. Measure the actual component before you choose the fit.':'';
     const props=el('Fields');
     props.replaceChildren();
     const dimension=(k,label)=>field(props,label,f[k],v=>f[k]=v);
@@ -290,6 +307,9 @@ function createManualEditor(svg, save) {
       });
       if (f.points.length<64) button(props,'Add vertex',()=>change(()=>f.points.push([0,0])));
     }
+    field(props,'Dimension source',f.basis||'',v=>{if(v) f.basis=v;else delete f.basis;},
+      [['Estimate',''],['Measured','measured']]);
+    if(f.hardware && f.basis==='measured') el('Hardware').textContent='Your measurements replace the estimate for '+f.hardware+'.';
     mechanics(f,props,dimension);
     const vars=el('Variables');
     vars.replaceChildren();
@@ -300,7 +320,7 @@ function createManualEditor(svg, save) {
     draw();
   }
   function frame() {
-    let extent=30;
+    let extent=Math.max(30,...[...(bounds?.bbox_min_mm||[]),...(bounds?.bbox_max_mm||[])].map(Math.abs));
     for (const f of state.design.features) {
       const half=f.shape==='polygon'? Math.max(0,...f.points.flat().map(v=>Math.abs(value(v)))) :
         f.shape==='circle'?(value(f.diameter)+value(f.gap))/2:Math.max(value(f.width),value(f.height))/2;
@@ -359,6 +379,14 @@ function createManualEditor(svg, save) {
       sketch.append(svg('line',{x1:p,x2:p,y1:-180,y2:180,stroke}),svg('line',{x1:-250,x2:250,y1:p,y2:p,stroke}));
     }
     sketch.append(svg('text',{x:-239,y:-159,fill:'#9cb0c2','font-size':12},'Grid '+grid+' mm'));
+    if(bounds?.bbox_min_mm && bounds.bbox_max_mm){
+      const [a,b]=[...f.plane].map(c=>'XYZ'.indexOf(c));
+      const lo=bounds.bbox_min_mm, hi=bounds.bbox_max_mm;
+      sketch.append(svg('rect',{x:lo[a]*scale,y:(f.plane==='XZ'?lo[b]:-hi[b])*scale,
+        width:(hi[a]-lo[a])*scale,height:(hi[b]-lo[b])*scale,
+        fill:'none',stroke:'#9cb0c2','stroke-dasharray':'5 5','pointer-events':'none'}));
+      sketch.append(svg('text',{x:110,y:-159,fill:'#9cb0c2','font-size':12},'Source bounds'));
+    }
     let invalid=false;
     const handles=[];
     function handle(cx,cy,kind) {
@@ -512,7 +540,22 @@ function createManualEditor(svg, save) {
     const valid=Number.isFinite(allowance)&&allowance>=0&&allowance<=50;
     el('Pocket').disabled=!valid;
     el('Size').textContent=w+' × '+h+' × '+d+' mm. '+(valid?'Pocket '+width+' × '+height+' × '+d+' mm. Set its center and depth after you add it.':'Enter 0 to 50 mm.');
-    el('Pocket').onclick=()=>insert(box(width,height,d,{operation:'cut',plane:current().plane,hardware:name}));
+    el('Pocket').onclick=()=>{
+      if(state.design.features.length>=32 || Object.keys(state.design.variables).length>20){
+        message.textContent='A hardware pocket needs four free dimensions and one feature.';return;
+      }
+      change(()=>{
+        const vars=state.design.variables;
+        let id=1;
+        while(Object.keys(vars).some(k=>k.startsWith('part'+id+'_'))) id++;
+        const key='part'+id+'_';
+        for(const [k,v] of Object.entries({width:w,height:h,depth:d,space:allowance})) vars[key+k]=v;
+        const pocket=box(key+'width+2*'+key+'space',key+'height+2*'+key+'space',key+'depth',
+          {operation:'cut',plane:current().plane,hardware:name});
+        state.index=state.design.features.push(pocket)-1;
+      });
+      showSketch();
+    };
   }
   el('Part').onchange=partInfo;
   el('Allowance').oninput=partInfo;
@@ -542,7 +585,8 @@ function createManualEditor(svg, save) {
       dialog.querySelector('.cad-bar').inert=false;
     }
   };
-  return {bind(id) { key=id; }, open(design,id) {
+  return {bind(id) { key=id; }, open(design,id,source) {
+    bounds=source;
     if (key!==id) {
       key=id; undo=[];redo=[];retry=null;
       el('Template').value='plate';

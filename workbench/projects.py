@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import tempfile
 import os
 import re
 import shutil
@@ -169,6 +171,64 @@ class ProjectStore:
             raise FileNotFoundError("Project not found")
         return folder
 
+    def import_solid(self, model: Path, name: str) -> dict:
+        """Publish an immutable original and a checked, editable SC copy together."""
+        if model.suffix not in (".step", ".sc") or not name.isprintable() or not 1 <= len(name) <= 120:
+            raise ValueError("Choose a solid with a short file name.")
+        worker = self._worker or self.cad.worker("local")
+        project_id, rid = uuid.uuid4().hex, uuid.uuid4().hex
+        with tempfile.TemporaryDirectory(dir=self.root, prefix=".import-") as temp:
+            folder = Path(temp) / project_id
+            out = folder / "revisions" / rid
+            out.mkdir(mode=0o700, parents=True)
+            (folder / "runs").mkdir(mode=0o700)
+            original = out / ("original" + model.suffix)
+            original.write_bytes(model.read_bytes())
+            program = '{"commands":[{"command":"inspect.center_of_mass","params":{}}]}'
+            report = worker.build(program, original, out, [])
+            m = report["measurements"]
+            volume = m.get("volume_mm3")
+            if (m.get("solid_count") != 1 or m.get("closed") is not True or
+                    type(volume) not in (int, float) or not math.isfinite(volume) or volume <= 0):
+                raise ValueError("Choose one closed solid for adaptation.")
+            now = _now()
+            revision = dict(id=rid, origin="import", parent_id=None, parent_source_sha256=None,
+                            created_at=now, report=report, measurements=m, features=report.get("features", []),
+                            preview=report.get("preview"), original_suffix=model.suffix, original_name=name,
+                            original_sha256=hashlib.sha256(original.read_bytes()).hexdigest())
+            for key, suffix in (("source", "sc"), ("mesh", "stl"), ("step", "step")):
+                revision[key+"_sha256"] = hashlib.sha256((out / ("model."+suffix)).read_bytes()).hexdigest()
+            record = dict(id=project_id, created_at=now, updated_at=now, name=name[:80],
+                          messages=[], revisions=[revision])
+            _save(folder / "project.json", record)
+            os.rename(folder, self.root / project_id)
+        return record
+
+    def original_bytes(self, identifier, revision_id):
+        revision, path = self.revision(identifier, revision_id)
+        suffix = revision.get("original_suffix")
+        if suffix not in (".sc", ".step"):
+            raise FileNotFoundError("No original import.")
+        source = path.with_name("original"+suffix)
+        if source.is_symlink() or not source.is_file():
+            raise FileNotFoundError("Missing original import.")
+        content = source.read_bytes()
+        if hashlib.sha256(content).hexdigest() != revision["original_sha256"]:
+            raise ValueError("The original differs from the saved import.")
+        return content, suffix
+
+    def design_base(self, design, project_id=None):
+        base = design.get("base")
+        if base is None and "base" not in design:
+            return None
+        if (not isinstance(base, dict) or set(base) != {"project", "revision", "sha256"}
+                or (project_id is not None and base["project"] != project_id)):
+            raise ValueError("Choose a source revision in this project.")
+        content = self.model_bytes(base["project"], base["revision"])
+        if hashlib.sha256(content).hexdigest() != base["sha256"]:
+            raise ValueError("The source revision differs from this variant.")
+        return content
+
     def create(self) -> dict:
         identifier = uuid.uuid4().hex
         folder = self.root / identifier
@@ -307,6 +367,7 @@ class ProjectStore:
                   manual: dict | None = None, expected_head: str | None = None) -> dict:
         if manual is not None:
             compile_design(manual)
+            self.design_base(manual, identifier)
             if expected_head is not None and (not isinstance(expected_head, str) or not PROJECT_ID.fullmatch(expected_head)):
                 raise ValueError("Invalid expected head revision ID")
         if not isinstance(message, str) or not message.strip() or len(message) > MAX_MESSAGE_CHARS or "\x00" in message:
@@ -429,7 +490,8 @@ class ProjectStore:
                 with self._lock(identifier):
                     run.update(phase="building", updated_at=_now())
                     _save(path, run)
-                result = build_manual(design=run["manual"], output=temp, worker=worker)
+                result = build_manual(design=run["manual"], output=temp, worker=worker,
+                                      base=self.design_base(run["manual"], identifier))
             else:
                 result = self._assistant_result(identifier, run_id, run, folder, parent, history, worker, temp, path)
             if not isinstance(result, dict) or result.get("state") not in ("ready", "needs_input", "failed"):
