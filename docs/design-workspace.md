@@ -173,8 +173,9 @@ Measure the fit on your printer.
 4. Save a new revision and review the solid.
 5. Download the SolidCraft document, STEP file or STL mesh.
 6. To slice the selected revision, select Prepare slice.
-7. Choose a profile and select Slice revision.
-8. Review the G-code and the report.
+7. For a local slicer, choose the engine and profile under Slice with.
+8. Select Slice revision.
+9. Review the G-code and the report.
 
 Edits to older revisions create new revisions.
 Studio preserves the original.
@@ -249,6 +250,32 @@ The samples can miss thin ribs or angled walls.
 For large or missing meshes, measure the walls manually.
 Studio does not predict shrinkage or generate supports.
 Review the paths in your slicer.
+
+## Use a desktop slicer
+
+You can use this workflow without a slicer on the Studio server.
+
+1. Open a saved revision and select Prepare slice.
+2. Under Slice with, select Desktop slicer · file exchange.
+3. Select Download STL. For slicers that accept STEP, you can select Download STEP instead.
+4. Open the file in your slicer.
+5. Review orientation, material and the printer profile.
+6. Export plain text G-code for one plate.
+7. Return to the same revision in Studio.
+8. Choose the desktop slicer or Other.
+9. Select the G-code file.
+10. Make sure that the revision matches the model you sliced.
+11. Select the box beside the revision and click Link and review G-code.
+12. Review the tool selection, temperatures and findings.
+
+Use UTF-8 text up to 256 MiB with a move that combines motion and extrusion.
+Studio does not read binary G-code or zipped project files here.
+If your slicer exports only those formats, keep the review in your slicer.
+The manual link stays visible in the review you export for Hub.
+Studio cannot infer printer compatibility or prove the origin of external G-code.
+
+For an imported assembly, choose a body or Entire plate and select Export selection as STL.
+A temporary import has no saved revision for a review.
 
 ## Record a slice review in Hub
 

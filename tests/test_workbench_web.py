@@ -61,6 +61,93 @@ class WebMilestoneTests(unittest.TestCase):
             time.sleep(0.01)
         self.fail(f"Job did not reach {status}")
 
+    def test_external_review_without_a_local_slicer(self):
+        self.store.orca = None
+        settings = self.request("GET", "/api/settings/profiles")[1]
+        self.assertEqual(settings["engines"], [])
+        self.assertIn("UltiMaker Cura", settings["external"])
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            self.store.create("part.sc", b"part", "example")
+        project, revision = "1"*32, "2"*32
+        route = f"/api/projects/{project}/revisions/{revision}/gcode"
+        source = b"saved part"
+        headers = {"Content-Type": "application/octet-stream", "X-Slicer": "UltiMaker Cura",
+                   "X-Source-SHA256": hashlib.sha256(source).hexdigest()}
+        gcode = b";text\nM104 S202\nG1 X2 E0.5\n"
+        with patch.object(self.server.projects, "model_bytes", return_value=source) as model, \
+                patch("workbench.web.run_job") as local:
+            with patch.object(LocalHandler, "_role", return_value="viewer"):
+                self.assertEqual(self.request("POST", route, body=gcode, headers=headers)[0], 403)
+            model.assert_not_called()
+            for bad in (b"", b"GCDE"+gcode, b"PK\x03\x04"+gcode, b"\x00"+gcode, b"\xff"+gcode,
+                        b"G1 X2 ; E2", b";"+b"a"*65536+b"\n"+gcode):
+                self.assertEqual(self.request("POST", route, body=bad, headers=headers)[0], 400)
+            for key, value in (("X-Slicer", "unlisted"), ("X-Source-SHA256", "0"*64),
+                               ("Content-Length", str(256*1024*1024 + 1))):
+                self.assertEqual(self.request("POST", route, body=gcode, headers={**headers, key: value})[0], 400)
+            self.assertEqual(self.store.list(), [])
+            with self.server.preview_slot:
+                status, job = self.request("POST", route, body=gcode, headers=headers)
+            model.assert_called_with(project, revision)
+            local.assert_not_called()
+        self.assertEqual(status, 201)
+        self.assertEqual(job["source_revision"], {"project_id": project, "revision_id": revision})
+        self.assertEqual(job["source_sha256"], headers["X-Source-SHA256"])
+        self.assertEqual(job["engine"], "external")
+        self.assertIn("manual link", job["profile_name"])
+        self.assertEqual(job["review"]["artifact"]["sha256"], hashlib.sha256(gcode).hexdigest())
+        self.assertEqual(job["review"]["review"]["temperatures"][0]["celsius"], 202)
+        self.assertEqual(self.request("GET", f"/api/jobs/{job['id']}/gcode"), (200, gcode))
+        self.assertFalse(list(self.store.data_dir.glob(".review-*")))
+
+    def test_prusa_job_keeps_snapshot_and_uses_no_orca_arguments(self):
+        config = self.root / "printer.json"
+        original = b'{"configuration":{"layer_height":0.2}}'
+        config.write_bytes(original)
+        profile = {"id": "p", "name": "Local", "engine": "prusa", "config": str(config)}
+        self.profile_path.write_text(json.dumps([profile]))
+        self.store.profiles.update(_load_profiles(self.profile_path))
+        self.store.orca, self.store.prusa = None, "prusa-cli"
+
+        def slice_mesh(args, *, timeout):
+            self.assertEqual(args[0], "prusa-cli")
+            self.assertNotIn("--load-settings", args)
+            self.assertIn("--no-binary-gcode", args)
+            self.assertTrue(Path(args[args.index("--datadir")+1]).is_dir())
+            self.assertEqual(Path(args[args.index("--load")+1]).read_bytes(), original)
+            self.assertEqual(Path(args[-1]).read_bytes(), b"inspected STL")
+            Path(args[args.index("--output")+1]).write_bytes(b"G1 X2 E1\n")
+
+        with patch("workbench.pipeline._run", side_effect=RuntimeError("interrupted")):
+            job = self.store.create("part.sc", b"part", "p")
+            self.wait_for_status(job["id"], "failed")
+        config.write_text('{"configuration":{"post_process":["script"]}}')
+        with self.assertRaisesRegex(ValueError, "scripts"):
+            _load_profiles(self.profile_path)
+        with patch("workbench.pipeline._run", side_effect=slice_mesh):
+            self.store.retry(job["id"])
+            ready = self.wait_for_status(job["id"], "ready")
+        self.assertEqual(ready["engine"], "prusa")
+        self.assertEqual(ready["review"]["profile"]["settings"]["config"]["sha256"],
+                         hashlib.sha256(original).hexdigest())
+
+    def test_mesh_exchange_binds_selection_to_preview(self):
+        content = b"assembly"
+        headers = {"Content-Type": "application/octet-stream", "X-File-Name": "part.step",
+                   "X-Source-SHA256": hashlib.sha256(content).hexdigest(), "X-CAD-Selection": "body:1"}
+        def export(model, target, *, selection):
+            self.assertEqual(selection, "body:1")
+            self.assertEqual(model.read_bytes(), content)
+            target.write_bytes(b"one body")
+        self.worker.export_mesh.side_effect = export
+        route = "/api/models/mesh"
+        self.assertEqual(self.request("POST", route, headers=headers, body=b"other")[0], 422)
+        self.assertEqual(self.request("POST", route, headers={**headers, "X-CAD-Selection": "all"},
+                                      body=content)[0], 422)
+        self.worker.export_mesh.assert_not_called()
+        self.assertEqual(self.request("POST", route, headers=headers, body=content), (200, b"one body"))
+        self.assertEqual(self.store.list(), [])
+
     def test_manual_preview_uses_only_local_geometry_and_creates_no_project(self):
         route = "/api/manual/preview"
         headers = {"Content-Type": "application/json"}
@@ -159,7 +246,7 @@ class WebMilestoneTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["expected_mesh_sha256"], hashlib.sha256(b"only lid").hexdigest())
 
     def test_upload_review_download_and_profile_snapshot(self):
-        def fake_run(job_dir, source, profile, *, solidcraft, orca, inspected_mesh, expected_mesh_sha256):
+        def fake_run(job_dir, source, profile, *, solidcraft, orca, prusa, inspected_mesh, expected_mesh_sha256):
             self.assertEqual(source.read_bytes(), b"model")
             self.assertEqual(Path(profile["machine"]).read_text(), '{"name":"example"}')
             (job_dir / "output.gcode").write_text("G1 X1\nT0\n", encoding="utf-8")
@@ -350,7 +437,7 @@ class WebMilestoneTests(unittest.TestCase):
 
     def test_failed_job_can_retry_with_original_profile(self):
         attempts = [RuntimeError("temporary failure"), {"status": "review_ready", "review": {}}]
-        def fake_run(job_dir, source, profile, *, solidcraft, orca, inspected_mesh, expected_mesh_sha256):
+        def fake_run(job_dir, source, profile, *, solidcraft, orca, prusa, inspected_mesh, expected_mesh_sha256):
             outcome = attempts.pop(0)
             if isinstance(outcome, Exception):
                 raise outcome

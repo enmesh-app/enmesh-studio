@@ -200,6 +200,13 @@
       .settings-fields { grid-template-columns: 1fr; }
       .settings-row { align-items: flex-start; }
     }
+    #exchange { display:grid; gap:12px; min-width:0; }
+    #exchangeReview { display:grid; min-width:0; gap:12px; }
+    #exchange a { text-decoration:none; }
+    #exchange input[type=file] { max-width:100%; }
+    .exchange-confirm { display:flex; gap:8px; align-items:flex-start; line-height:1.45; }
+    .exchange-confirm input { width:auto; flex:none; }
+    #engineHint:empty, #exchangeStatus:empty { display:none; }
   </style>
   <link rel="stylesheet" href="/manual.css">
 </head>
@@ -214,7 +221,7 @@
     </div>
     <section id="profilesSettings" class="settings-view" aria-labelledby="profilesTab">
       <div class="settings-heading"><h3>Printer profiles</h3><button type="button" id="addProfile" class="primary">Add profile</button></div>
-      <p class="muted">Save the machine, process, and filament you use together.</p>
+      <p class="muted">Add profile imports OrcaSlicer presets. The server operator configures PrusaSlicer profiles. File exchange needs no local profile.</p>
       <div id="savedProfiles" aria-label="Saved printer profiles"></div>
       <div class="settings-card hidden" id="profileEditor">
         <h3>Add printer profile</h3>
@@ -318,7 +325,29 @@
             <span class="select-wrap"><select id="cadSelection" aria-describedby="partSize"></select></span>
             <p id="partSize" class="muted" aria-live="polite"></p>
           </div>
-          <div class="field"><label for="profile">Slicer profile</label><span class="select-wrap"><select id="profile" required></select></span></div><button type="button" id="manageSliceProfiles" class="secondary maker-only">Manage profiles</button><div class="actions"><button type="button" id="sliceRevision" class="primary maker-only" disabled>Slice revision</button><button type="button" id="backToDesign" class="secondary">Back to design</button></div></div>
+          <div class="field"><label for="sliceEngine">Slice with</label><span class="select-wrap"><select id="sliceEngine"></select></span></div>
+          <div id="localSlice">
+            <div class="field"><label for="profile">Slicer profile</label><span class="select-wrap"><select id="profile" required></select></span></div>
+            <p class="muted" id="engineHint"></p>
+            <button type="button" id="manageSliceProfiles" class="secondary maker-only">Manage profiles</button>
+          </div>
+          <div id="exchange" class="hidden">
+            <p class="muted">Open the geometry in your desktop slicer. Choose the printer, material and orientation there.</p>
+            <div class="actions">
+              <a id="exchangeStl" class="primary">Download STL</a><a id="exchangeStep" class="secondary">Download STEP</a>
+              <button type="button" id="exportSelection" class="primary">Export selection as STL</button>
+            </div>
+            <p id="exchangeHint" class="muted"></p>
+            <div id="exchangeReview">
+              <div class="field"><label for="externalSlicer">Desktop slicer</label><span class="select-wrap"><select id="externalSlicer"></select></span></div>
+              <div class="field"><label for="externalFile">Text G-code · up to 256 MiB</label><input id="externalFile" type="file" accept=".gcode,.gco,.gc,.g"></div>
+              <label class="exchange-confirm"><input type="checkbox" id="externalConfirm"><span id="confirmText"></span></label>
+              <button type="button" class="primary" id="importGcode" disabled>Link and review G-code</button>
+            </div>
+            <p role="status" id="exchangeStatus"></p>
+          </div>
+          <div class="actions"><button type="button" id="sliceRevision" class="primary maker-only" disabled>Slice revision</button><button type="button" id="backToDesign" class="secondary">Back to design</button></div>
+        </div>
       </section>
       <section class="card hidden" id="reviewCard" aria-labelledby="reviewHeading"><h2 id="reviewHeading">Job review</h2><div class="cardbody" id="reviewContent"><p class="muted">Select a saved job or slice a CAD model.</p></div></section>
     </div>
@@ -608,7 +637,7 @@
         ? (part ? part.name + ' · ' : 'Entire plate · ') + size.bbox_mm.join(' × ') + ' mm · ' + size.volume_mm3 + ' mm³'
         : 'The preview shows the whole assembly. Select a body to see its size.';
       if (cadSelection.value === 'plate') details.textContent += ' Studio keeps the original positions. Review spacing and bed contact.';
-      if (event) redrawPreview();
+      if (event) { redrawPreview(); resetExchange(); }
       sliceRevisionButton.disabled = !canMake || !activeSource || needsSelection() || !profileSelect.value;
     };
     cadSelection.onchange();
@@ -630,7 +659,10 @@
       prepareSlice.classList.toggle('hidden', open || !activeSource || !canMake);
       prepareSlice.disabled = !activeSource || !canMake || watchingRun;
     }
-    if (open) (needsSelection() ? cadSelection : profileSelect).focus();
+    if (open) {
+      resetExchange();
+      (needsSelection() ? cadSelection : engineSelect).focus();
+    }
   }
   if (prepareSlice) prepareSlice.onclick = () => showSliceSetup(true);
   function clearSelectedJob() {
@@ -1158,6 +1190,7 @@
     document.getElementById('message').placeholder = selectedRevision ? 'What would you like to change?' : 'Describe the part, its size, and what it needs to fit…';
     revisionSelect.value = selectedRevision ? selectedRevision.id : '';
     activeSource = selectedRevision ? {kind: 'revision', project: project.id, revision: selectedRevision.id} : null;
+    resetExchange();
     const firstModel = revisions[0]?.features?.at(-1);
     const featureName = firstModel?.label || firstModel?.name;
     const designName = project.name && project.name !== 'Untitled design' ? project.name : (featureName || 'Untitled design').replace(/([a-z])([A-Z])/g, '$1 $2');
@@ -1482,6 +1515,7 @@
       back.onclick = returnToDesign;
       reviewNode.append(back);
     }
+    line(reviewNode, 'Slicer', engineNames[job.engine||'orca']);
     line(reviewNode, 'Profile', job.profile_name);
     line(reviewNode, 'Created', new Date(job.created_at).toLocaleString());
     if (job.error) paragraph(reviewNode, job.error, 'finding');
@@ -1521,7 +1555,7 @@
         evidenceNode.append(list);
       }
     } else if (job.status === 'queued' || job.status === 'processing') {
-      paragraph(reviewNode, 'SolidCraft and OrcaSlicer are preparing this job. You can return to it later.', 'muted');
+      paragraph(reviewNode, 'The local slicer is preparing this job. You can return to it later.', 'muted');
     } else if (job.status === 'failed' || job.status === 'interrupted') {
       const retry = document.createElement('button');
       retry.className = 'secondary';
@@ -1538,7 +1572,7 @@
     if (job.status === 'queued' || job.status === 'processing') refreshTimer = setTimeout(refresh, 1200);
   }
   function jobLabel(job) {
-    return job.source_name + (job.selection ? ' · ' + (job.selection_name || job.selection) : '');
+    return job.source_name + (job.engine?' · '+(job.engine==='external'?job.profile_name:engineNames[job.engine]):'') + (job.selection ? ' · ' + (job.selection_name || job.selection) : '');
   }
   async function refresh() {
     try {
@@ -1651,6 +1685,99 @@
   const saveBackend = document.getElementById('saveBackend');
   const cadStatus = document.getElementById('cadStatus');
   const profileSelect = document.getElementById('profile');
+  const engineSelect=document.getElementById('sliceEngine');
+  const fileInput=document.getElementById('externalFile');
+  const confirmFile=document.getElementById('externalConfirm');
+  const importButton=document.getElementById('importGcode');
+  const exportButton=document.getElementById('exportSelection');
+  const exchangeStatus=document.getElementById('exchangeStatus');
+  const slicerName=document.getElementById('externalSlicer');
+  const engineNames={orca:'OrcaSlicer',prusa:'PrusaSlicer',external:'Desktop slicer · file exchange'};
+  let localProfiles=[], exchangeBusy=false;
+  function updateExchange(){
+    const revision=activeSource?.kind==='revision';
+    const external=engineSelect.value==='external';
+    document.getElementById('localSlice').classList.toggle('hidden',external);
+    sliceRevisionButton.classList.toggle('hidden',external);
+    document.getElementById('exchange').classList.toggle('hidden',!external);
+    document.getElementById('exchangeReview').classList.toggle('hidden',!revision);
+    exportButton.classList.toggle('hidden',revision);
+    exportButton.disabled=exchangeBusy || !canMake || needsSelection();
+    const stl=document.getElementById('exchangeStl'), step=document.getElementById('exchangeStep');
+    stl.classList.toggle('hidden',!revision || !selectedRevision?.mesh_sha256);
+    step.classList.toggle('hidden',!revision || !selectedRevision?.step_sha256);
+    if(revision){
+      stl.href=document.getElementById('downloadStl').href;
+      step.href=downloadStep.href;
+      document.getElementById('confirmText').textContent='I sliced '+sourceName.textContent+
+        ' ('+activeSource.revision.slice(0,8)+'). Studio cannot prove a file came from this revision.';
+    }
+    document.getElementById('exchangeHint').textContent=revision?
+      'Export plain text G-code from your slicer to review it here. No printer connection is required.':
+      'For a revision history and G-code review, save a single solid with Keep original and adapt.';
+    importButton.disabled=exchangeBusy || !canMake || !revision || !confirmFile.checked || !fileInput.files[0];
+  }
+  function resetExchange(){
+    fileInput.value='';
+    confirmFile.checked=false;
+    exchangeStatus.textContent='';
+    updateExchange();
+  }
+  function chooseEngine(preferred){
+    const engine=engineSelect.value;
+    const profiles=localProfiles.filter(p=>(p.engine||'orca')===engine);
+    profileSelect.replaceChildren(...profiles.map(p=>new Option(p.name,p.id)));
+    if(profiles.some(p=>p.id===preferred)) profileSelect.value=preferred;
+    profileSelect.dataset.selected=profileSelect.value;
+    document.getElementById('engineHint').textContent=profiles.length?'':
+      engine==='prusa'?'Ask the server operator to add a PrusaSlicer profile with --profiles.':'Add an OrcaSlicer profile or use file exchange.';
+    sliceRevisionButton.disabled=!canMake || !activeSource || needsSelection() || !profileSelect.value;
+    resetExchange();
+  }
+  engineSelect.onchange=()=>chooseEngine();
+  confirmFile.onchange=updateExchange;
+  fileInput.onchange=slicerName.onchange=()=>{confirmFile.checked=false;updateExchange();};
+  exportButton.onclick=async()=>{
+    if(!canMake || !importedFile || needsSelection() || exchangeBusy) return;
+    const source=activeSource, selection=cadSelection.value;
+    exchangeBusy=true;updateExchange();
+    exchangeStatus.textContent='Preparing STL…';
+    try{
+      const response=await fetch('/api/models/mesh',{method:'POST',body:importedFile,headers:{
+        'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(importedFile.name),
+        'X-Source-SHA256':source.sha256,...(selection?{'X-CAD-Selection':selection}:{})}});
+      if(!response.ok) throw new Error((await response.json()).error);
+      const blob=await response.blob();
+      if(activeSource!==source || selection!==cadSelection.value)return;
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);a.download=(selection||'model').replace(':','-')+'.stl';a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+      exchangeStatus.textContent='STL ready for your slicer.';
+    }catch(e){if(activeSource===source)exchangeStatus.textContent=e.message;}
+    finally{exchangeBusy=false;updateExchange();}
+  };
+  importButton.onclick=async()=>{
+    if(importButton.disabled || activeSource?.kind!=='revision')return;
+    const file=fileInput.files[0], source=activeSource;
+    if(!file.size || file.size>256*1024*1024){exchangeStatus.textContent='Choose a nonempty file up to 256 MiB.';return;}
+    exchangeBusy=true;updateExchange();
+    fileInput.disabled=confirmFile.disabled=slicerName.disabled=true;
+    exchangeStatus.textContent='Reading G-code…';
+    try{
+      const job=await request('/api/projects/'+source.project+'/revisions/'+source.revision+'/gcode',{
+        method:'POST',headers:{'Content-Type':'application/octet-stream','X-Source-SHA256':selectedRevision.source_sha256,
+          'X-Slicer':slicerName.value},body:file});
+      if(source!==activeSource)return;
+      resetExchange();
+      renderJob(job);
+      await refresh();
+    }catch(e){if(source===activeSource)exchangeStatus.textContent=e.message;}
+    finally{
+      exchangeBusy=false;
+      fileInput.disabled=confirmFile.disabled=slicerName.disabled=false;
+      updateExchange();
+    }
+  };
   let catalogMachines = [];
   let catalogChoices = null;
   let catalogMachine = '';
@@ -1691,7 +1818,7 @@
     const origin = document.createElement('p');
     origin.className = 'muted';
     const selections = profile.selections;
-    origin.textContent = selections && typeof selections === 'object'
+    origin.textContent = profile.engine==='prusa' ? 'PrusaSlicer · server profile' : selections && typeof selections === 'object'
       ? ['machine', 'process', 'filament'].map(key => selections[key] || 'Custom ' + key).join(' / ')
       : profile.source === 'configured' || profile.source === 'legacy' ? 'Existing profile'
       : profile.source === 'custom' ? 'Imported presets' : 'Orca presets';
@@ -1725,15 +1852,23 @@
     const settings = await request('/api/settings/profiles');
     const saved = document.getElementById('savedProfiles');
     saved.replaceChildren();
-    profileSelect.replaceChildren();
+    const engines=settings.engines||['orca'];
+    document.getElementById('addProfile').disabled = !engines.includes('orca');
+    localProfiles=settings.profiles;
+    const previous=engineSelect.value;
+    engineSelect.replaceChildren(...[...engines,'external'].map(id=>new Option(engineNames[id],id)));
+    slicerName.replaceChildren(...(settings.external||['Other']).map(name=>new Option(name,name)));
+    slicerName.value='Other';
     for (const profile of settings.profiles) {
       saved.append(profileRow(profile, settings.default_id));
-      profileSelect.add(new Option(profile.name, profile.id));
     }
     const selected = preferredId || profileSelect.dataset.selected || settings.default_id;
-    if (settings.profiles.some(profile => profile.id === selected)) profileSelect.value = selected;
-    else if (settings.default_id) profileSelect.value = settings.default_id;
-    profileSelect.dataset.selected = profileSelect.value;
+    const selectedProfile=localProfiles.find(p=>p.id===selected);
+    const engine=selectedProfile?.engine||'orca';
+    const first=localProfiles.find(p=>engines.includes(p.engine||'orca'));
+    engineSelect.value=previous==='external' && !preferredId?'external':
+      selectedProfile && engines.includes(engine)?engine:first?(first.engine||'orca'):'external';
+    chooseEngine(selected);
     document.getElementById('browseOrca').disabled = !settings.catalog_available;
     if (!settings.catalog_available && profileMode === 'browse') profileSource('import');
     sliceRevisionButton.disabled = !canMake || !activeSource || needsSelection() || !profileSelect.value;

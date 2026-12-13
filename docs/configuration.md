@@ -1,34 +1,40 @@
 # Configuration and Deployment
 
-This guide covers requirements, server options, OrcaSlicer preset catalogs, reverse-proxy networking, OIDC sign-in, the CAD assistant, and slice review reports for Enmesh Studio.
-
 ## Requirements
 
-- Python 3.11+ (OIDC sign-in also uses `requirements-oidc.txt`).
-- `solidcraft-cli` (or `uvx solidcraft`) for local builds, STEP/SC inspection, and mesh export. See [cad-worker.md](cad-worker.md).
-- An installed `OrcaSlicer` binary plus a matching JSON preset catalog, exported presets, or named profiles.
-- Any modern desktop or mobile browser.
+- Python 3.11 or later. OIDC sign-in also uses `requirements-oidc.txt`.
+- [SolidCraft](cad-worker.md) for builds and mesh export.
+- A modern browser.
 
-SolidCraft (`solidcore`) and OrcaSlicer remain separate external programs under their own licenses. Enmesh Studio distributes neither binaries nor stock presets. Review upstream terms before installation or distribution: [SolidCraft license](https://github.com/tangency-labs/solidcraft) · [OrcaSlicer license](https://github.com/OrcaSlicer/OrcaSlicer#license).
+Studio does not bundle CAD tools, slicers or stock presets.
+For [desktop file exchange](design-workspace.md#use-a-desktop-slicer), start Studio without a slicer.
 
 ## Server CLI and Profile Files
 
-Run the server on a host with `solidcraft-cli` (or hosted MCP) and `OrcaSlicer`:
+On the Studio host, run this command from the repository root.
+Replace the data path with a private directory.
 
 ```bash
-python3 -m workbench \
-  --data-dir /path/to/jobs \
-  --orca /path/to/OrcaSlicer \
-  --port 8765
+python3 -m workbench --data-dir /path/to/jobs --port 8765
 ```
 
 Pass `--solidcraft /path/to/solidcraft-cli` or set `STUDIO_SOLIDCRAFT_BIN` to override CLI auto-discovery.
 
 Keep `--data-dir` outside the repository and include it in backups. It stores saved printer profiles, revisions, and job snapshots. Requests to `/health` return service health.
 
-### Optional Legacy Profiles File
+## Local slicers
 
-New setups can omit `--profiles` and create slicing profiles in browser Printer profiles. Existing setups can pass `--profiles /path/to/profiles.json` pointing to three complete slicer files alongside saved browser profiles:
+Add one or both slicers to the server command.
+Use a separate profile ID for each printer and slicer combination.
+Studio keeps existing OrcaSlicer jobs and profiles.
+If you remove a slicer, restore it before you retry a job that needs it.
+
+### OrcaSlicer
+
+Add `--orca /path/to/OrcaSlicer` to the command.
+Use Printer profiles in Studio or add `--profiles /path/to/profiles.json`.
+A profile without an engine field uses OrcaSlicer.
+This example uses three complete JSON presets.
 
 ```json
 [
@@ -43,11 +49,41 @@ New setups can omit `--profiles` and create slicing profiles in browser Printer 
 ]
 ```
 
-A profile references one group of slicer inputs while keeping installed Orca presets as the machine and filament source.
+### PrusaSlicer
 
-### Single-Solid Document Rule
+Install PrusaSlicer on the Studio host.
+Use a trusted configuration for your printer, material and nozzle.
+Remove post-processing scripts.
+Keep profiles under operator control.
+The browser preset editor accepts only OrcaSlicer presets.
 
-Imported `.sc`, `.step`, and `.stp` files must contain one closed solid (`body_count == 1`). Multi-body assemblies and open shells are rejected before slicing.
+We tested JSON from `--save` with PrusaSlicer 3.0.0-alpha11.
+Supply the complete configuration for `--load`.
+For INI files, your version must accept the file and the same command flags.
+Studio uses `--datadir`, `--load`, `--no-binary-gcode`, `--export-gcode` and `--output`.
+For other versions, use desktop file exchange.
+
+Save this example as `profiles.json` with your own absolute path.
+If you use both engines, add this entry to the same list as the OrcaSlicer profiles.
+
+```json
+[
+  {
+    "id": "prusa-pla",
+    "name": "Prusa · PLA",
+    "engine": "prusa",
+    "config": "/path/to/printer.json"
+  }
+]
+```
+
+From the repository root, start Studio with your own paths.
+
+```bash
+python3 -m workbench --data-dir /path/to/jobs --prusa /path/to/prusa-slicer --profiles /path/to/profiles.json
+```
+
+For [an assembly](design.md#slice-an-assembly), select one body or the entire plate.
 
 ## OrcaSlicer Preset Catalog
 
@@ -166,7 +202,7 @@ To upload reviewed revisions natively to Enmesh Hub, set these environment varia
 | `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` | Optional browser-accessible Enmesh Hub origin (defaults to API origin) |
 | `STUDIO_ENMESH_HUB_TOKEN_FILE` | Path to a restricted file holding an `enm_...` workspace API key |
 
-Create the token file with mode `0600` before starting Studio. Mount host-installed `solidcraft-cli` and `OrcaSlicer` binaries plus the matching JSON preset catalog into the container. Enmesh Studio does not bundle `solidcraft-cli` or `OrcaSlicer` binaries in its container image.
+Create the token file with mode `0600` before starting Studio. This example uses OrcaSlicer. Mount host-installed `solidcraft-cli` and `OrcaSlicer` binaries plus the matching JSON preset catalog into the container. Enmesh Studio does not bundle `solidcraft-cli` or `OrcaSlicer` binaries in its container image.
 
 ```yaml
 services:
@@ -202,6 +238,6 @@ services:
 
 ## Slice Review Reports
 
-Each completed slice report stores the source revision, selected profile, output artifact, SHA-256 hashes, tool choices, and key settings parsed from G-code.
+Local jobs record the selected profile, output, SHA-256 hashes, tools and temperatures. External reviews record the manual link to the source revision.
 
-Always inspect output against your physical printer and material before printing. A completed slice shows that SolidCraft and OrcaSlicer built a file, not physical printer behavior. Failed jobs stay in job history for retry with their saved snapshots.
+Always inspect output against your physical printer and material before printing. A slice report cannot predict physical printer behavior. Failed jobs stay in job history for retry with their saved snapshots.

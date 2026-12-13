@@ -1,12 +1,34 @@
 # Enmesh Studio design
 
-Enmesh Studio accepts a SolidCraft (`.sc`) or STEP (`.step`, `.stp`) document and applies one named slicing profile. It exports an STL mesh, runs the installed OrcaSlicer, and presents a downloadable G-code file with a review report. The report records source, settings, output hashes, executable tool selections, and temperature instructions.
+Studio accepts SolidCraft (`.sc`) and STEP (`.step`, `.stp`) documents.
+You can export a mesh without a local slicer or printer connection.
+
+## Slicer compatibility
+
+Studio can run a slicer on the server or exchange files with a desktop slicer.
+For a built-in preset browser, we recommend OrcaSlicer.
+
+| Slicer | Run from Studio | Use on the desktop |
+| --- | --- | --- |
+| OrcaSlicer | Yes, with browser or server profiles | Open STL |
+| PrusaSlicer | Yes, with a server profile | Open STL |
+| Bambu Studio, UltiMaker Cura, Anycubic Slicer Next | File exchange only | Open STL |
+| Other slicers | File exchange only | Open a supported STL or STEP file |
+
+We tested local slicing with OrcaSlicer 2.5.3 and PrusaSlicer 3.0.0-alpha11.
+Desktop review needs plain text G-code.
+Studio records the revision you select and the file hash.
+Only you can establish which model an external slicer used.
+See [desktop review](design-workspace.md#use-a-desktop-slicer) and [local setup](configuration.md#local-slicers).
 
 ## Profile scope
 
-A profile has an ID, a display name, and three settings files: machine, process, and filament. Plate type is optional. An installation can have more than one profile for the same machine. On submission, each job copies its settings. Slicing needs zero network addresses or printer credentials.
+Each local job copies the selected profile and records the source, mesh, profile and output hashes.
+OrcaSlicer uses machine, process and filament presets plus an optional plate type.
+PrusaSlicer uses one configuration file.
+You can save multiple profiles for one printer.
 
-This split follows native Orca machine, process, and filament presets. Printbuddy keeps connection and provider settings on a printer instance separately. [Orca preset design](https://github.com/OrcaSlicer/OrcaSlicer/wiki/how_to_create_profiles) · [Printbuddy printer model](https://github.com/vmhomelab/printbuddy/blob/v0.2.5.5/backend/app/models/printer.py)
+Printbuddy stores its own printer configuration. [Orca preset design](https://github.com/OrcaSlicer/OrcaSlicer/wiki/how_to_create_profiles) · [Printbuddy printer model](https://github.com/vmhomelab/printbuddy/blob/v0.2.5.5/backend/app/models/printer.py)
 
 ## Design a part in the browser
 
@@ -25,7 +47,8 @@ Only a maker can import a model or start a slice.
 3. Under Parts to slice, select a body to see its dimensions and volume.
 4. To slice all bodies together, select Entire plate.
 5. Review the spacing and bed contact before you slice the plate.
-6. Select a profile and click Slice selection.
+6. For a local slicer, select a profile and click Slice selection.
+7. For file exchange, select Export selection as STL.
 
 Plate export keeps the relative positions of the bodies.
 Studio does not arrange the parts or move each body to the bed.
