@@ -67,7 +67,7 @@ Remove post-processing scripts.
 Keep profiles under operator control.
 The browser preset editor accepts only OrcaSlicer presets.
 
-We tested JSON from `--save` with PrusaSlicer 3.0.0-alpha11.
+With PrusaSlicer 3.0.0-alpha11, use `--save` to export JSON.
 Supply the complete configuration for `--load`.
 For INI files, your version must accept the file and the same command flags.
 Studio uses `--datadir`, `--load`, `--no-binary-gcode`, `--export-gcode` and `--output`.
@@ -180,13 +180,13 @@ Jev uses separate controls below. See [conversational CAD](conversational-cad.md
 
 ### Optional TypeSafe Visual Gate
 
-To screen rendered previews with TypeSafe Jev before calling the frontier visual reviewer, set these environment variables on the server:
+To let Jev review rendered previews before the selected model provider, set these variables on the server.
 
 - `TYPESAFE_API_KEY`: server API key for `https://api.typesafe.ai/v1/systemone` (disabled by default)
-- `ENMESH_TYPESAFE_VISUAL_GATE=true`: turns on visual pre-screening ahead of frontier review
+- `ENMESH_TYPESAFE_VISUAL_GATE=true`: sends previews to Jev for an initial review
 - `TYPESAFE_MODEL`: optional model ID override (default `jev-latest`)
 
-Clear passes skip the two frontier vision calls. Uncertain or failing renders escalate to the frontier reviewer.
+If Jev accepts the previews, Studio skips the two additional image requests. Otherwise, Studio sends the previews to the selected model provider.
 
 ### Optional SolidCraft Error Classification
 

@@ -6,7 +6,7 @@ You can export a mesh without a local slicer or printer connection.
 ## Slicer compatibility
 
 Studio can run a slicer on the server or exchange files with a desktop slicer.
-For a built-in preset browser, we recommend OrcaSlicer.
+The built-in preset browser supports OrcaSlicer.
 
 | Slicer | Run from Studio | Use on the desktop |
 | --- | --- | --- |
@@ -15,10 +15,10 @@ For a built-in preset browser, we recommend OrcaSlicer.
 | Bambu Studio, UltiMaker Cura, Anycubic Slicer Next | File exchange only | Open STL |
 | Other slicers | File exchange only | Open a supported STL or STEP file |
 
-We tested local slicing with OrcaSlicer 2.5.3 and PrusaSlicer 3.0.0-alpha11.
+Local slicing tests cover G-code generation with OrcaSlicer 2.5.3 and PrusaSlicer 3.0.0-alpha11.
 Desktop review needs plain text G-code.
 Studio records the revision you select and the file hash.
-Only you can establish which model an external slicer used.
+Make sure that the desktop slicer used the revision you selected.
 See [desktop review](design-workspace.md#use-a-desktop-slicer) and [local setup](configuration.md#local-slicers).
 
 ## Profile scope
@@ -28,13 +28,20 @@ OrcaSlicer uses machine, process and filament presets plus an optional plate typ
 PrusaSlicer uses one configuration file.
 You can save multiple profiles for one printer.
 
-Printbuddy stores its own printer configuration. [Orca preset design](https://github.com/OrcaSlicer/OrcaSlicer/wiki/how_to_create_profiles) · [Printbuddy printer model](https://github.com/vmhomelab/printbuddy/blob/v0.2.5.5/backend/app/models/printer.py)
+Before printing, compare the selected profile with the installed nozzle, usable bed area, and travel limits.
+Make sure that the printer firmware supports the start and end commands.
+A slice report describes the generated file. It cannot establish whether a printer can run it.
+
+Printbuddy stores its own printer configuration. See the [OrcaSlicer preset guide](https://github.com/OrcaSlicer/OrcaSlicer/wiki/how_to_create_profiles) and [Printbuddy printer model](https://github.com/vmhomelab/printbuddy/blob/v0.2.5.5/backend/app/models/printer.py).
 
 ## Design a part in the browser
 
-The [conversational SolidCraft guide](conversational-cad.md) describes the interactive planning loop, STL probes, and visual review gate. `workbench/design.py` also provides bounded JSON generators for rectangular plates and open cups.
+Open the [sketch editor](design-workspace.md#build-a-part) and load the mounting plate template.
+Set the plate dimensions and hole spacing to match the hardware.
+Inspect the solid and measure the hole positions before you save.
 
-If a maker asks for a `60 x 24 x 4 mm` mounting plate with two `4 mm` through-holes, Studio creates a parametric `.sc` document. Studio also exports `.step` and `.stl` files and displays interactive measured previews. Uploading an external `.sc` or `.step` model remains available in the Import tab.
+Studio saves an editable SolidCraft document. Download STEP for another CAD tool or STL for a slicer.
+You can also [describe the part to an assistant](conversational-cad.md) or import a design from the Import tab.
 
 ## Slice an assembly
 

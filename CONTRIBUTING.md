@@ -1,10 +1,10 @@
 # Contributing to Enmesh Studio
 
-Enmesh Studio belongs to the [Enmesh Suite](https://enmesh.app). It forks [the original Hermes workflow](https://github.com/PermissionWest9850/hermes-kobra-s1). Read [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), [AI_POLICY.md](AI_POLICY.md), and [docs/style-guide.md](docs/style-guide.md) first.
+Enmesh Studio belongs to the [Enmesh Suite](https://enmesh.app). Studio builds on [the original Hermes workflow](https://github.com/PermissionWest9850/hermes-kobra-s1) by PermissionWest9850. Read [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), [AI_POLICY.md](AI_POLICY.md), and [docs/style-guide.md](docs/style-guide.md) first.
 
 ## Ways to Contribute
 
-- Open a GitHub issue for bugs or new features with clear steps to reproduce, OS, Python, FreeCAD, and OrcaSlicer versions, and synthetic samples.
+- For a bug, include steps to reproduce it with a synthetic sample. List the operating system and relevant Python, SolidCraft, and slicer versions.
 - Open an issue before implementing new printer protocols, slicer integrations, or CAD tools so we can agree on public APIs and test coverage.
 - Submit focused pull requests with regression tests in `tests/` and matching updates in `docs/` and `README.md`.
 
@@ -19,7 +19,7 @@ python3 -m unittest discover -s tests
 
 If you cannot run a hardware test for a printer action, state clearly which printer actions remain untested. Fixture tests establish parser behavior, while physical printer behavior requires hardware observation.
 
-For slicing changes, summarize the source model, output file, review report, OrcaSlicer version, and selected presets. Strip usernames, printer addresses, serial numbers, API keys, and private models from logs and fixtures. Use synthetic data or public test samples only.
+For slicing changes, summarize the source model, output file, review report, slicer version, and selected presets. Strip usernames, printer addresses, serial numbers, API keys, and private models from logs and fixtures. Use synthetic data or public test samples only.
 
 ## Conventional Commits
 
@@ -71,7 +71,7 @@ AI coding tools are welcome under [AI_POLICY.md](AI_POLICY.md) and [AGENTS.md](A
 
 - Inherited source retains the original MIT notice in [LICENSE](LICENSE). Preserve notices on all copied or edited files.
 - State the origin, commit or version, and license of any external material in your PR and update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- FreeCAD and OrcaSlicer run as separate external programs. Never commit their binaries, source code, or stock preset files.
+- SolidCraft, OrcaSlicer, and PrusaSlicer run as separate programs. Never commit their binaries, source code, or stock preset files.
 
 ## Style, Release, and Security
 

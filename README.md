@@ -2,58 +2,50 @@
 
 # Enmesh Studio
 
-Sketch a part, edit its dimensions and choose where to slice it. The entire workflow runs locally without AI.
+Design a part in your browser, save editable revisions, and prepare a model for your slicer.
 
-[Website](https://enmesh.app) · [Documentation](https://enmesh.app/docs/studio/) · [Enmesh Hub](https://github.com/enmesh-app/enmesh) · [Quick Start](#quick-start).
+[Quick start](#quick-start) · [Design workspace](docs/design-workspace.md) · [Documentation](https://enmesh.app/docs/studio/) · [Website](https://enmesh.app)
 
-Start with a blank sketch, a template or an existing SolidCraft or STEP file. The optional assistant accepts descriptions in plain English.
+## From sketch to slice
 
-## Highlights
+Start with a sketch, a template, or a SolidCraft or STEP file.
+Studio uses SolidCraft to build geometry. You can design and revise parts without an AI service or a printer connection.
 
-- [Draw a part](docs/design-workspace.md) on three planes. Add or cut material and save editable revisions.
-- Size a pocket from local hardware data. Print a fit test before you choose a clearance.
-- With an assistant, describe parts and edits in plain English. The local SolidCraft runner executes JSON commands and exports editable `.sc`, `.step`, and `.stl` files.
-- Studio identifies common SolidCraft errors locally. You can [enable Jev for unfamiliar failures](docs/configuration.md#optional-solidcraft-error-classification).
-- Open any revision for desktop editing and sync child revisions back into the same project.
-- Pick machines, nozzles, processes, and filaments from your local OrcaSlicer preset catalog or import custom JSON presets without altering desktop slicer files.
-- Review tools and temperatures in G-code. Local jobs keep a copy of the profile.
-- Run locally on loopback with zero external services, or place an HTTPS proxy in front with optional OIDC (`viewer` and `maker` group roles).
-- Push `.sc`, `.step`, and `.stl` revisions to Enmesh Hub (or Manyfold), and send byte-matched G-code to external tools such as Printbuddy.
+| Task | In Studio |
+| --- | --- |
+| [Design a part](docs/design-workspace.md#model-a-part-interactively) | Edit a sketch and inspect the solid as you move a hole or change the thickness. |
+| [Adapt an existing part](docs/design-workspace.md#adapt-an-existing-part) | Save a variant that fits your hardware. Keep the original for comparison. |
+| [Inspect an assembly](docs/design.md#slice-an-assembly) | Measure a body or export the entire plate with the parts in their original positions. |
+| [Review a slice](docs/design-workspace.md#use-a-desktop-slicer) | Compare the G-code with the selected revision and inspect tools and temperatures before printing. |
 
-## How It Works
+For example, link a mounting plate and its through holes to the same thickness.
+When you change the plate thickness, both holes still pass through the plate.
+[Print a fit test](docs/design-workspace.md#test-a-fit) before you commit to a full build.
 
-1. Open Sketch to create a part or import a SolidCraft or STEP file.
-2. Review dimensions and revise the sketch or open the `.sc` document for local editing.
-3. Choose a local profile or download the model for your desktop slicer.
-4. Review the slice report, download G-code, save the revision to Enmesh Hub, or upload the slice to your library.
+An optional [CAD assistant](docs/conversational-cad.md) accepts descriptions and edits in plain English.
+You can also [configure Jev](docs/configuration.md#optional-solidcraft-error-classification) to classify unfamiliar build errors.
 
 ## Slicer compatibility
 
-Studio can run a slicer on the server or exchange files with a desktop slicer.
-For a built-in preset browser, we recommend OrcaSlicer.
-
-| Slicer | Run from Studio | Use on the desktop |
+| Slicer | Slice in Studio | Use on the desktop |
 | --- | --- | --- |
-| OrcaSlicer | Yes, with browser or server profiles | Open STL |
-| PrusaSlicer | Yes, with a server profile | Open STL |
+| OrcaSlicer | Choose presets in the browser or use a server profile | Open STL |
+| PrusaSlicer | Use a server profile | Open STL |
 | Bambu Studio, UltiMaker Cura, Anycubic Slicer Next | File exchange only | Open STL |
 | Other slicers | File exchange only | Open a supported STL or STEP file |
 
-We tested local slicing with OrcaSlicer 2.5.3 and PrusaSlicer 3.0.0-alpha11.
-Desktop review needs plain text G-code.
-Studio records the revision you select and the file hash.
-Only you can establish which model an external slicer used.
-See [desktop review](docs/design-workspace.md#use-a-desktop-slicer) and [local setup](docs/configuration.md#local-slicers).
+[Configure a local slicer](docs/configuration.md#local-slicers) or export the model to your desktop.
+For [desktop review](docs/design-workspace.md#use-a-desktop-slicer), select the source revision and import plain text G-code.
+Studio records your selection and the file hash. Make sure that the file matches the revision and printer.
 
-## The Enmesh Suite
+## Use Studio with your library
 
-| | Component | Role | Status |
-| :---: | :--- | :--- | :--- |
-| <img src="docs/assets/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | [Enmesh Hub](https://github.com/enmesh-app/enmesh) | Self-hosted 3D parts library, archive VFS, Three.js viewer, and Integration Hub | Milestone 1 Live |
-| <img src="docs/assets/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | Enmesh Capture | Browser extension for saving models, attributions, and Patreon or Tribes packs | In Progress |
-| <img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | Enmesh Studio (this repo) | Local CAD workbench with optional conversation and Enmesh Hub exports | Active |
+Studio works on its own. [Enmesh Hub](https://github.com/enmesh-app/enmesh) adds a shared library, build guides, and a print queue.
+[Enmesh Capture](https://enmesh.app/docs/capture/) saves downloads and source details to Hub from your browser.
 
-Enmesh Studio connects with SolidCraft (`solidcore`), OrcaSlicer, PrusaSlicer, Manyfold, and Printbuddy over CLI commands and open HTTP APIs. Enmesh is independent and is not affiliated with or endorsed by those projects.
+[Save a revision to Hub or Manyfold](docs/integrations.md) or send G-code to Printbuddy for review.
+Saving a file does not start a print.
+SolidCraft, OrcaSlicer, PrusaSlicer, Manyfold, and Printbuddy are independent projects.
 
 ## Quick Start
 
@@ -69,7 +61,7 @@ You can review saved work and exchange files without a local slicer.
 To [return an edit](desktop/README.md), select Open desktop copy on a saved revision.
 
 For a shared server or a source installation, see the [operator guide](docs/configuration.md).
-Only conversation needs a [model provider](docs/configuration.md#conversational-cad-assistant).
+For conversation, [configure a model provider](docs/configuration.md#conversational-cad-assistant).
 
 ## Documentation
 
@@ -120,4 +112,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md), [AI_POLICY.md](AI_POLICY.md), [docs/sty
 
 ## License and Attribution
 
-Licensed under the [MIT License](LICENSE). Enmesh Studio builds on [the original Hermes workflow](https://github.com/PermissionWest9850/hermes-kobra-s1) by PermissionWest9850, and the original MIT notice remains in [LICENSE](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for external tool notices.
+Enmesh Studio builds on [the original Hermes workflow](https://github.com/PermissionWest9850/hermes-kobra-s1) by PermissionWest9850.
+The [MIT License](LICENSE) retains the original copyright notice.
+See [third-party notices](THIRD_PARTY_NOTICES.md) for external tools.
