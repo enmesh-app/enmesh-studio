@@ -155,7 +155,7 @@ class TypeSafeGateTests(unittest.TestCase):
             60.0,
         )
         self.assertTrue(review["passed"])
-        self.assertEqual(review["screened_by"], "typesafe-jev")
+        self.assertEqual(review["screened_by"], "decision_model")
         recognize.assert_not_called()
         provider_json.assert_not_called()
 

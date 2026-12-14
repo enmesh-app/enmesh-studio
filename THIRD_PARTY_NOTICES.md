@@ -24,7 +24,12 @@ The preset browser reads vendor manifests and settings from an operator-installe
 
 ## Product names
 
-This is an independent community project. The names SolidCraft, SolidCore, OrcaSlicer, Manyfold, and Printbuddy identify external tools used by the workflow. Their project teams do not endorse this project. The original repository name identifies the source of inherited work.
+All third-party trademarks, registered trademarks, service marks, and logos are the property of their respective owners.
+Enmesh uses these marks solely to identify products and services or describe compatibility.
+Enmesh is an independent project.
+The owners of these marks do not sponsor, endorse, or certify Enmesh and have no affiliation with the project.
+
+The original repository name identifies the source of inherited work.
 
 ## Three-dimensional printer skill
 

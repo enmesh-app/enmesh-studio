@@ -233,7 +233,7 @@ def _review_geometry(context, brief, candidate, parent_image, timeout):
                 "passed": True,
                 "repair": "none",
                 "observation": gate["observation"],
-                "screened_by": "typesafe-jev",
+                "screened_by": "decision_model",
                 "risk": gate["risk"],
             }
         remaining_after_gate = timeout - (time.monotonic() - started)

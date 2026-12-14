@@ -1,4 +1,4 @@
-"""Synthetic SolidCraft diagnostics and the optional Jev fallback."""
+"""Synthetic SolidCraft diagnostics and the optional decision model."""
 
 import io
 import json

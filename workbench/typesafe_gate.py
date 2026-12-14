@@ -1,4 +1,4 @@
-"""Opt-in TypeSafe Jev decisions for CAD failures and visual review."""
+"""Optional decision models for CAD failures and visual review."""
 
 from __future__ import annotations
 
@@ -249,7 +249,7 @@ def screen_candidate(
     parent_png: bytes | None = None,
     timeout: float = 15.0,
 ) -> dict[str, Any]:
-    """Send one candidate render sheet to TypeSafe Jev and decide pass vs. escalate."""
+    """Send a preview to TypeSafe to decide whether another review is necessary."""
     status = gate_status()
     if not status["configured"]:
         raise TypeSafeGateError("Set TYPESAFE_API_KEY on the server to use the visual gate.")
@@ -293,7 +293,7 @@ FAILURE_CATEGORIES = {
 
 
 def classify_failure(terms: set[str]) -> str | None:
-    """Ask Jev about fixed diagnostic labels only with separate operator consent."""
+    """Ask the decision model about fixed diagnostic labels only with separate operator consent."""
     labels = sorted(KERNEL_TERMS.intersection(terms))
     enabled = os.environ.get("ENMESH_TYPESAFE_FAILURE_CLASSIFIER", "").strip().lower()
     token = os.environ.get("TYPESAFE_API_KEY", "").strip()

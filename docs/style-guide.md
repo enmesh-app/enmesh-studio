@@ -37,6 +37,8 @@ Suite logos live in `docs/assets/logos/`:
 - Run `ste_lint.py` on edited Markdown files before opening a pull request.
 - State exact observed behavior and never imply that a completed slice proves physical printer results.
 - Describe SolidCraft (`solidcore`), OrcaSlicer, Manyfold, and Printbuddy as independent external tools integrated over CLI and HTTP APIs. Never call them partners.
+- Name features and code identifiers by task. Use “decision model” for a model that evaluates specific choices.
+- Use provider names for setup, data transfers, and compatibility. Keep attribution and protocol identifiers intact.
 - Follow [CONTRIBUTING.md](../CONTRIBUTING.md#conventional-commits) for every commit and PR title.
 
 ## Model views
