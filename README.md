@@ -1,29 +1,45 @@
-![Enmesh Studio](docs/assets/logos/enmesh-studio.svg)
+# [![Enmesh Studio. From sketch to solid. A gear in wireframe and solid views.](docs/assets/enmesh-studio.jpg)](https://enmesh.app/docs/studio/)
 
-# Enmesh Studio
+<div align="center">
 
-Design a part in your browser, save editable revisions, and prepare a model for your slicer.
+[Download](https://github.com/enmesh-app/enmesh-studio/releases) · [Quick start](#quick-start) · [Guide](docs/design-workspace.md) · [Agents](#for-agents-and-contributors)
 
-[Quick start](#quick-start) · [Design workspace](docs/design-workspace.md) · [Documentation](https://enmesh.app/docs/studio/) · [Website](https://enmesh.app)
+</div>
 
-## From sketch to slice
+Enmesh Studio is a browser CAD workbench.
+Sketch a part, revise a STEP model, or inspect a multi-body assembly.
+You can design and slice parts without Hub, AI, or a printer connection.
 
-Start with a sketch, a template, or a SolidCraft or STEP file.
-Studio uses SolidCraft to build geometry. You can design and revise parts without an AI service or a printer connection.
+## Quick start
 
-| Task | In Studio |
+1. [Download Studio](https://github.com/enmesh-app/enmesh-studio/releases) for Apple silicon or Linux x86-64.
+2. Extract the archive into a private folder.
+3. Install [SolidCraft CLI](docs/cad-worker.md#how-local-resolution-works) separately to build and export parts.
+4. Open `Enmesh-Studio` and keep the launcher open.
+5. In your browser, open Printer profiles to see which tools Studio found.
+
+The launcher keeps projects in `~/.enmesh-studio`.
+For a shared server or a source installation, follow the [operator guide](docs/configuration.md).
+
+## Make a mounting plate
+
+1. Select Sketch and then Open workbench.
+2. Choose Mounting plate and select Load template.
+3. Select Both to see the sketch and solid together.
+4. Drag a hole to move it. Change the thickness under Shared dimensions.
+5. Select Build and save revision.
+
+The plate and both holes share one thickness. As you change it, the holes still pass through the plate.
+[Measure the draft](docs/design-workspace.md#measure-the-draft) or [print a fit test](docs/design-workspace.md#test-a-fit).
+
+## Work on your own design
+
+| Start with | Next step |
 | --- | --- |
-| [Design a part](docs/design-workspace.md#model-a-part-interactively) | Edit a sketch and inspect the solid as you move a hole or change the thickness. |
-| [Adapt an existing part](docs/design-workspace.md#adapt-an-existing-part) | Save a variant that fits your hardware. Keep the original for comparison. |
-| [Inspect an assembly](docs/design.md#slice-an-assembly) | Measure a body or export the entire plate with the parts in their original positions. |
-| [Review a slice](docs/design-workspace.md#use-a-desktop-slicer) | Compare the G-code with the selected revision and inspect tools and temperatures before printing. |
-
-For example, link a mounting plate and its through holes to the same thickness.
-When you change the plate thickness, both holes still pass through the plate.
-[Print a fit test](docs/design-workspace.md#test-a-fit) before you commit to a full build.
-
-An optional [CAD assistant](docs/conversational-cad.md) accepts descriptions and edits in plain English.
-You can also [configure Jev](docs/configuration.md#optional-solidcraft-error-classification) to classify unfamiliar build errors.
+| A sketch | [Edit the solid](docs/design-workspace.md#model-a-part-interactively) and link dimensions across features. |
+| A SolidCraft or STEP file | [Adapt the part](docs/design-workspace.md#adapt-an-existing-part) or [return a desktop edit](desktop/README.md) as a new revision. |
+| An assembly | [Inspect the bodies](docs/design.md#slice-an-assembly) and export one or the whole plate. |
+| A description | [Configure a provider](docs/configuration.md#conversational-cad-assistant) for the optional [CAD assistant](docs/conversational-cad.md). |
 
 ## Slicer compatibility
 
@@ -47,68 +63,31 @@ Studio works on its own. [Enmesh Hub](https://github.com/enmesh-app/enmesh) adds
 Saving a file does not start a print.
 SolidCraft, OrcaSlicer, PrusaSlicer, Manyfold, and Printbuddy are independent projects.
 
-## Quick Start
+## For agents and contributors
 
-1. Download the [Studio package](https://github.com/enmesh-app/enmesh-studio/releases) for Apple silicon or Linux x86-64.
-2. Extract the archive into a private folder.
-3. Open `Enmesh-Studio` inside that folder.
-4. Keep the launcher open while you work.
-5. Open Printer profiles to see which tools Studio found.
+[Agent instructions](AGENTS.md) · [AI policy](AI_POLICY.md) · [Contributing](CONTRIBUTING.md) · [Style guide](docs/style-guide.md) · [Markdown docs](https://enmesh.app/llms.txt)
 
-The launcher opens a local browser tab and keeps your work in `~/.enmesh-studio`.
-Install SolidCraft CLI separately to build parts.
-You can review saved work and exchange files without a local slicer.
-To [return an edit](desktop/README.md), select Open desktop copy on a saved revision.
+[Studio MCP tools](docs/cad-worker.md#use-an-external-mcp-client) can build or inspect parts.
+For code changes, start with the files for your task.
 
-For a shared server or a source installation, see the [operator guide](docs/configuration.md).
-For conversation, [configure a model provider](docs/configuration.md#conversational-cad-assistant).
+| Task | Entry points |
+| --- | --- |
+| Edit the workbench | [Browser UI](workbench/static/index.html) · [HTTP routes](workbench/web.py) · [Projects](workbench/projects.py) |
+| Build geometry | [Design tools](workbench/design.py) · [CAD worker](workbench/cad_worker/) · [Command rules](docs/cad-worker.md#cad-commands-and-solid-measurements) |
+| Prepare a slice | [Pipeline](workbench/pipeline.py) · [Slicers](workbench/slicers.py) · [Profiles](workbench/profile_store.py) |
+| Connect services | [Integrations](docs/integrations.md) · [Assistant](workbench/adviser.py) · [Optional Jev setup](docs/configuration.md#optional-solidcraft-error-classification) |
 
-## Documentation
+## Local development
 
-| Guide | Covers |
-| :--- | :--- |
-| [Configuration and Deployment](docs/configuration.md) | CLI flags, OrcaSlicer catalog, reverse proxy, OIDC roles, assistant setup, and slice reports |
-| [Desktop Editing and Integrations](docs/integrations.md) | Desktop sync (`ENMESH_DESKTOP_*`), Enmesh Hub uploads, and Printbuddy handoffs |
-| [CAD Worker and Hosted MCP](docs/cad-worker.md) | SolidCraft CLI runner setup, single-solid validation, STL ray checks, and hosted MCP mode |
-| [Conversational CAD](docs/conversational-cad.md) | Modeling assistant workflow, JSON command scripts, and revision history |
-| [Design Workspace](docs/design-workspace.md) | Browser workspace layout, previews, and revision history |
-| [Desktop Companion](desktop/README.md) | Open a desktop copy, save a revision and recover an edit |
+Use Python 3.11 or later. For full sign-in coverage, install the optional packages from `requirements-oidc.txt`.
+From the repository root, run the [tests](tests/).
 
-## Local Development
-
-```bash
-# Install optional OIDC dependencies (for full test coverage)
-python3 -m pip install -r requirements-oidc.txt
-
-# Run the unit and live SolidCraft test suite
+```sh
 python3 -m unittest discover -s tests
-
-# Optional mobile UI regression (requires Playwright for Python + WebKit)
-python3 tests/ui_browser.py
 ```
 
-```text
-enmesh-studio/
-├── workbench/
-│   ├── cad_worker/         # SolidCraft CLI runner, STL ray checks, & hosted MCP client
-│   ├── static/             # Browser UI (SPA)
-│   ├── adviser.py          # Conversational CAD assistant
-│   ├── auth.py             # OIDC & reverse-proxy authentication
-│   ├── desktop_exchange.py # Desktop .sc round-trip exchange
-│   ├── manyfold.py         # Enmesh Hub / Manyfold v0 upload client
-│   ├── orca_catalog.py     # Offline OrcaSlicer preset catalog
-│   ├── pipeline.py         # Mesh export and slice review
-│   ├── slicers.py          # Local slicer commands
-│   ├── printbuddy.py       # Byte-verified Printbuddy G-code handoff client
-│   └── web.py              # HTTP server & API routes
-├── desktop/                # Desktop companion exchange documentation
-├── tests/                  # Python unittest suite & UI regression
-└── docs/                   # Configuration, integrations, CAD worker, and style guides
-```
-
-## Contributing and Security
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md), [AI_POLICY.md](AI_POLICY.md), [docs/style-guide.md](docs/style-guide.md), and [AGENTS.md](AGENTS.md) before opening a pull request. Report security issues privately under [SECURITY.md](SECURITY.md).
+With Playwright and WebKit installed, run `python3 tests/ui_browser.py` for the mobile browser test.
+Report security issues privately under the [security policy](SECURITY.md).
 
 ## License and Attribution
 
