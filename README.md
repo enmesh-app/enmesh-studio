@@ -75,7 +75,7 @@ For code changes, start with the files for your task.
 | Edit the workbench | [Browser UI](workbench/static/index.html) · [HTTP routes](workbench/web.py) · [Projects](workbench/projects.py) |
 | Build geometry | [Design tools](workbench/design.py) · [CAD worker](workbench/cad_worker/) · [Command rules](docs/cad-worker.md#cad-commands-and-solid-measurements) |
 | Prepare a slice | [Pipeline](workbench/pipeline.py) · [Slicers](workbench/slicers.py) · [Profiles](workbench/profile_store.py) |
-| Connect services | [Integrations](docs/integrations.md) · [Assistant](workbench/adviser.py) · [Optional Jev setup](docs/configuration.md#optional-solidcraft-error-classification) |
+| Connect services | [Integrations](docs/integrations.md) · [Assistant](workbench/adviser.py) · [Decision models](docs/configuration.md#initial-visual-review) |
 
 ## Local development
 
@@ -94,3 +94,10 @@ Report security issues privately under the [security policy](SECURITY.md).
 Enmesh Studio builds on [the original Hermes workflow](https://github.com/PermissionWest9850/hermes-kobra-s1) by PermissionWest9850.
 The [MIT License](LICENSE) retains the original copyright notice.
 See [third-party notices](THIRD_PARTY_NOTICES.md) for external tools.
+
+## Trademarks and independence
+
+All third-party trademarks, registered trademarks, service marks, and logos are the property of their respective owners.
+Enmesh uses these marks solely to identify products and services or describe compatibility.
+Enmesh is an independent project.
+The owners of these marks do not sponsor, endorse, or certify Enmesh and have no affiliation with the project.

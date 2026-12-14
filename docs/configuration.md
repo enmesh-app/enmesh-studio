@@ -176,30 +176,30 @@ export OLLAMA_MODEL=your-model-tag
 Studio uses only the selected provider and its key. It follows no redirects and never switches providers on failure.
 The provider can receive recent messages, design briefs, earlier command drafts, repair feedback, and monochrome renders.
 Studio excludes CAD files, slicer presets, and G-code from these requests.
-Jev uses separate controls below. See [conversational CAD](conversational-cad.md) for the design workflow.
+Decision models have separate controls for visual review and error classification. See [conversational CAD](conversational-cad.md) for the design workflow.
 
-### Optional TypeSafe Visual Gate
+### Initial visual review
 
-To let Jev review rendered previews before the selected model provider, set these variables on the server.
+For an initial review by a decision model, set these variables on the server.
 
 - `TYPESAFE_API_KEY`: server API key for `https://api.typesafe.ai/v1/systemone` (disabled by default)
-- `ENMESH_TYPESAFE_VISUAL_GATE=true`: sends previews to Jev for an initial review
+- `ENMESH_TYPESAFE_VISUAL_GATE=true`: sends rendered previews to TypeSafe for an initial review
 - `TYPESAFE_MODEL`: optional model ID override (default `jev-latest`)
 
-If Jev accepts the previews, Studio skips the two additional image requests. Otherwise, Studio sends the previews to the selected model provider.
+If the decision model accepts the previews, Studio skips the two additional image requests. Otherwise, Studio sends the previews to the selected model provider.
 
-### Optional SolidCraft Error Classification
+### Optional CAD error classification
 
 Studio uses the failed command and its message to classify common errors locally. A failed measurement takes priority.
 
-To let Jev classify unfamiliar solid operations, set `TYPESAFE_API_KEY` and `ENMESH_TYPESAFE_FAILURE_CLASSIFIER=true` on the server.
-The visual gate uses a separate switch. Both features default to off.
+For unfamiliar solid operations, enable classification by a decision model. Set `TYPESAFE_API_KEY` and `ENMESH_TYPESAFE_FAILURE_CLASSIFIER=true` on the server.
+The visual review uses a separate switch. Both features default to off.
 
-Studio sends only terms from a fixed list, such as `wire` and `contour`. It omits the command, error text, and model files.
+Studio sends TypeSafe only terms from a fixed list, such as `wire` and `contour`. It omits the command, error text, and model files.
 If no terms match, Studio skips the request.
 At the INFO level, Studio logs the request body without the authorization header.
 
-If Jev cannot classify the failure or the probability falls below 0.65, Studio keeps the original category.
+If the model cannot classify the failure or the probability falls below 0.65, Studio keeps the original category.
 If the service fails, Studio logs a warning and continues with local repair guidance.
 
 ## Enmesh Hub Revision Sync and Docker Compose
