@@ -27,6 +27,7 @@ from .desktop_exchange import DesktopExchange
 from .enmesh_hub import EnmeshHub, EnmeshHubError, EnmeshHubRejected
 from .manyfold import Manyfold, ManyfoldError
 from .manual import FeatureError, build_manual
+from .mechanical import TEMPLATES
 from .readiness import preflight, reviewed_slice
 from .pipeline import MAX_REVIEW_BYTES, PipelineError, export_stl, inspect_gcode, run_job
 from .slicers import ENGINES, EXTERNAL, settings_keys, validate_prusa
@@ -608,6 +609,8 @@ class LocalHandler(BaseHTTPRequestHandler):
             content_type = {".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
             asset = STATIC_HTML.with_name(path[1:])
             self._response(200, asset.read_bytes(), content_type[asset.suffix] + "; charset=utf-8")
+        elif path == "/api/manual/templates":
+            self._json(200, TEMPLATES)
         elif path == "/api/session":
             session = {"role": self._role(), "oidc": self.server.auth is not None}
             if self._desktop_owner() is not None:
@@ -1281,7 +1284,7 @@ class LocalHandler(BaseHTTPRequestHandler):
                     if mesh.get("simplified"):
                         response["simplified"] = True
             except FeatureError as exc:
-                response = {"error": str(exc)}
+                response = {"error": str(exc), "invalid": True}
             except (CadWorkerError, OSError, ValueError):
                 response = {"error": "SolidCraft could not build this draft. Review the profiles and the server CAD setup."}
             finally:

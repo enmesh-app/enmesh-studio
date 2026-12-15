@@ -13,6 +13,7 @@ from .cad_worker import SolidCraftWorker
 from .cad_worker.solidcraft import MAX_COMMANDS
 
 from .dimensions import Dimensions, number as _number
+from .mechanical import validate_template
 
 PROFILES = {"circle": {"diameter", "gap"}, "rectangle": {"width", "height"}, "polygon": {"points"}}
 COMMON = {"shape", "operation", "plane", "x", "y", "offset", "depth", "enabled"}
@@ -20,9 +21,12 @@ COMMON = {"shape", "operation", "plane", "x", "y", "offset", "depth", "enabled"}
 
 def compile_design(design: dict) -> str:
     """Resolve named dimensions and optional signed offsets. Never evaluate user code."""
-    if (not isinstance(design, dict) or set(design) - {"variant", "base"} != {"version", "name", "variables", "features"}
+    if (not isinstance(design, dict)
+            or set(design) - {"variant", "base", "template"} != {"version", "name", "variables", "features"}
             or type(design["version"]) is not int or design["version"] != 1):
         raise ValueError("Provide a version 1 design.")
+    if "template" in design:
+        validate_template(design)
     name = design["name"]
     if not isinstance(name, str) or not name.strip() or not name.isprintable() or len(name) > 80:
         raise ValueError("Give this design a name of 1 to 80 characters.")

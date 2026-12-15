@@ -491,22 +491,30 @@
       <p id="cadBase"></p>
       <h3 id="cadFrom">Start from</h3>
       <select aria-label="Template" id="cadTemplate">
+        <optgroup id="cadMechanical" label="Mechanical parts"></optgroup>
+        <optgroup label="Sketches">
         <option value="blank">Blank polygon</option><option value="plate">Mounting plate</option>
         <option value="block">Block</option>
         <option value="tray">Open enclosure</option><option value="adapter">Stepped adapter</option>
         <option value="fit">Fit test strip</option><option value="jig">Drill guide</option>
+        </optgroup>
       </select>
       <button id="cadApply">Load template</button>
+      <p id="cadCatalogError" hidden>Mechanical templates unavailable. Reopen the workbench to retry.</p>
+      <div class="cad-custom">
       <h3>Hardware edits</h3>
       <div class="cad-row"><select aria-label="Hardware edit" id="cadEdit">
         <option value="cutout">Cutout</option><option value="mount">Mounting hole</option><option value="boss">Boss</option><option value="pocket">Pocket</option>
       </select><button id="cadInsert">Insert</button></div>
+      </div>
       <h3>Features</h3>
       <div id="cadList"></div>
+      <div class="cad-custom">
       <div class="cad-row"><select id="cadShape" aria-label="New profile"><option>Rectangle</option><option>Circle</option><option>Polygon</option></select>
         <button id="cadAdd">Add</button></div>
       <div class="cad-row"><button id="cadUp">Up</button><button id="cadDown">Down</button><button id="cadCopy">Copy</button></div>
       <div class="cad-row"><button id="cadToggle">Suppress</button><button id="cadDelete">Delete</button></div>
+      </div>
     </section>
     <section class="cad-center">
       <div class="cad-views" role="group" aria-label="Work area">
@@ -517,7 +525,7 @@
       </div>
       <div id="cadPanes" data-view="both">
       <div class="cad-flat">
-      <div class="cad-row"><span id="cadPlane"></span><label>Snap (mm) <select id="cadSnap"><option>0.1</option><option selected>1</option><option>5</option></select></label>
+        <div class="cad-row"><span id="cadPlane"></span><label class="cad-custom">Snap (mm) <select id="cadSnap"><option>0.1</option><option selected>1</option><option>5</option></select></label>
         <button id="cadOut" aria-label="Zoom out">−</button><button id="cadIn" aria-label="Zoom in">+</button><button id="cadFit">Frame</button></div>
       <svg id="cadSketch" viewBox="-250 -180 500 360" aria-label="Sketch on the selected plane"></svg>
       <p id="cadTool"></p>
@@ -538,13 +546,13 @@
         <p id="cadDistance"></p>
       </div>
       </div>
-      <div class="cad-depth">
+      <div class="cad-depth cad-custom">
         <button id="cadLess" aria-label="Decrease depth">−</button>
         <button id="cadGrip" aria-label="Drag to change extrusion depth" title="Drag right to increase depth, left to decrease"></button>
         <button id="cadMore" aria-label="Increase depth">+</button>
       </div>
-      <p id="cadLink"></p>
-      <details><summary>Hardware dimensions · 81 parts</summary>
+      <p id="cadLink" class="cad-custom"></p>
+      <details class="cad-custom"><summary>Hardware dimensions · 81 parts</summary>
         <p>Measure your hardware before printing. These sizes omit ports, mounting holes and cable space.</p>
         <select id="cadPart" aria-label="Hardware"></select>
         <p id="cadSize"></p>
@@ -558,7 +566,16 @@
         <p>Source: Shane Kelley, <a href="https://github.com/Gaming2Gamers/Skills/tree/0383491a9beb68d120168edf14cb40493bb26bd7/skills/three-d-printer" target="_blank" rel="noopener noreferrer">three-d-printer</a>. Treat all dimensions as estimates.</p>
       </details>
     </section>
-    <section>
+    <section id="cadParameters" hidden>
+      <h3 id="cadPatternName"></h3>
+      <div class="cad-envelope">Outside size · mm<output id="cadEnvelope"></output></div>
+      <p id="cadPatternHint"></p>
+      <div id="cadInputs"></div>
+      <p id="cadProblem" role="status"></p>
+      <button id="cadCustomize">Customize sketch</button>
+      <p>Keep the formulas and edit individual features. This turns off template checks. Undo restores them.</p>
+    </section>
+    <section class="cad-custom">
       <h3>Feature dimensions · mm</h3><p id="cadHardware"></p><div id="cadFields"></div>
       <details><summary>Sketch constraints</summary>
         <label>Reference feature<select id="cadSource"></select></label>

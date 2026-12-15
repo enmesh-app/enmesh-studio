@@ -8,19 +8,43 @@ Only makers can save revisions and prepare slices.
 ## Build a part
 
 1. Select Sketch and then Open workbench.
-2. Give your design a name.
-3. Choose a template and select Load template.
-4. For a custom outline, choose Blank polygon.
-5. Click each corner once in order.
-6. Set Depth to the distance that the profile extends from its plane.
-7. Inspect the draft in the solid view.
-8. Select Build and save revision.
-9. Review the measurements in the model view.
+2. Choose a template. For a custom outline, choose Blank polygon.
+3. Select Load template. Give your design a name.
+4. For a polygon, click each corner once in order.
+5. Set the template dimensions or edit the profile and its depth.
+6. Inspect the draft in the solid view.
+7. Select Build and save revision.
+8. Review the measurements in the model view.
 
 Studio joins the last corner to the first.
 You can enter the coordinates with Add vertex instead of a pointer.
 The sketch shows profiles on the selected plane at all depths.
 The model view shows the solid that SolidCraft built.
+
+## Size a mechanical part
+
+Choose **Sketch**, then **Open workbench**. Under **Start from**, choose a mechanical part and select **Load template**.
+Enter dimensions in millimeters. You can do this without an assistant.
+
+| Template | Set these dimensions | Studio calculates |
+| --- | --- | --- |
+| Window plate | Hole spacing along X and Y, edge margin, thickness, opening, hole and seat sizes | The outside size and four counterbore positions around the centered opening |
+| Stepped flange | Spacing between opposite bolt holes, edge margin, hub, bore, bolt hole and heights | The outside diameter, four bolt positions and full bore depth |
+| Cable tray | Post spacing, edge margin, wall, floor, height, posts, holes and notch | The cavity and four posts with holes that stop at the floor |
+
+For example, select **Window plate**. Set **Spacing X** to 80 and **Edge margin** to 8.
+Studio adds one margin at each end. The plate spans 96 mm along X.
+The margin runs from the hole center to the outside edge.
+To check the pitch again during draft review, select holes 4 and 6 and enter 80 mm.
+
+Check **Outside size** and the solid. If a hole overlaps a wall, adjust the margin or hole size.
+Select **Build and save revision**. To resize the part later, select **Edit sketch**.
+Use a variant name to distinguish sizes. Each save keeps the earlier revision.
+
+To move one feature independently, select **Customize sketch**.
+The sketch keeps its formulas. You can now replace a formula or add a feature.
+Studio stops applying the template checks. The ordinary solid checks still apply.
+Use **Undo** to return to the linked template.
 
 ## Model a part interactively
 

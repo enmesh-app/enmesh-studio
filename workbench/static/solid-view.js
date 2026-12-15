@@ -2,7 +2,7 @@
 
 // Keep measurement coordinates on the worker's mesh. The depth buffer also
 // keeps points on the back of the part from winning a pick through a face.
-function createSolidView(el) {
+function createSolidView(el, onPreview) {
   const canvas = el('Solid'), ctx = canvas.getContext('2d');
   const status = el('PreviewStatus'), size = el('Size3d'), ruler = el('Distance');
   const width = canvas.width, height = canvas.height;
@@ -230,6 +230,7 @@ function createSolidView(el) {
       } else if(!response.ok || data.error) {
         el('Refresh3d').hidden=false;
         status.textContent=data.error || 'Preview unavailable.';
+        onPreview(data.invalid ? 'invalid' : 'unavailable', status.textContent);
       } else {
         const m=data.measurements;
         center=m.bbox_min_mm.map((n,i)=>(n+m.bbox_max_mm[i])/2);
@@ -239,10 +240,15 @@ function createSolidView(el) {
         model=data;
         status.textContent=data.simplified?'Simplified mesh':'Live solid';
         el('Measure').disabled=false;
+        onPreview('ready');
         repaint();
       }
     } catch {
-      if(token===generation) { el('Refresh3d').hidden=false;status.textContent='Preview unavailable.'; }
+      if(token===generation) {
+        el('Refresh3d').hidden=false;
+        status.textContent='Preview unavailable.';
+        onPreview('unavailable', status.textContent);
+      }
     } finally {
       running=false;
       if(pending) { pending=false;load(); }
@@ -264,6 +270,7 @@ function createSolidView(el) {
       }
       const next=JSON.stringify(design);
       if(next===body) return;
+      onPreview('checking');
       const incomplete=design.features.some(f=>f.enabled && f.shape==='polygon' && f.points.length<3);
       invalidate(incomplete?'Add at least three corners.':'Building local preview…');
       if(incomplete) return;

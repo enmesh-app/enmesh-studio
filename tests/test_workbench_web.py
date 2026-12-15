@@ -344,6 +344,29 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertEqual(post("runs", approve_draft=text, review_token=token, request_id="late")[0], 409)
         self.assertEqual(len(store.get(project)["revisions"]), 2)
 
+    def test_mechanical_catalog_rejects_invalid_sketch_before_preview_or_save(self):
+        status, catalog = self.request("GET", "/api/manual/templates")
+        self.assertEqual(status, 200)
+        self.assertEqual(set(catalog), {"flange-v1", "window-v1", "tray-v1"})
+        spec = catalog["tray-v1"]
+        values = {key: default for key, (_, default) in spec["inputs"].items()}
+        design = dict(version=1, template="tray-v1", name=spec["name"], features=spec["features"],
+                      variables=dict(values, Bore=values["Post"]))
+        headers = {"Content-Type": "application/json"}
+        with patch.object(self.server.projects.cad, "worker", return_value=self.worker):
+            status, result = self.request("POST", "/api/manual/preview", headers=headers, body=json.dumps(design).encode())
+        self.assertEqual(status, 200)
+        self.assertIn("smaller than the post", result["error"])
+        self.assertTrue(result["invalid"])
+        pid = self.server.projects.create()["id"]
+        body = dict(request_id="bad-post", revision_id=None, expected_head=None, manual=design)
+        status, result = self.request("POST", f"/api/projects/{pid}/runs", headers=headers,
+                                      body=json.dumps(body).encode())
+        self.assertEqual(status, 400)
+        self.assertIn("smaller than the post", result["error"])
+        self.assertIsNone(self.server.projects.latest_run(pid))
+        self.worker.build.assert_not_called()
+
     def test_manual_preview_uses_only_local_geometry_and_creates_no_project(self):
         route = "/api/manual/preview"
         headers = {"Content-Type": "application/json"}
