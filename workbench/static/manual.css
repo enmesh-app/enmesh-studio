@@ -14,10 +14,21 @@
 #draftSource, #draftDialog p { color:#bac9d8; line-height:1.5; }
 #draftDialog label { display:block; margin:16px 0 8px; font-weight:600; color:#edf0f5; }
 #draftForm, #draftResult, #draftStatus { margin:12px 20px; }
-#draftDialog button, #draftDialog select, #draftDialog textarea {
+#draftDialog button, #draftDialog select, #draftDialog textarea, #draftDialog input {
   padding:9px 12px; border:1px solid #425467; border-radius:7px; background:#202d3d; color:#edf0f5;
 }
-#draftDialog select, #draftDialog textarea { display:block; width:100%; background:#0e1219; }
+#draftDialog select, #draftDialog textarea, #draftDialog input { display:block; width:100%; background:#0e1219; }
+#draftCopy { float:right; }
+#draftShare summary { width:fit-content; cursor:pointer; color:#7dd3fc; padding:10px 0; }
+#draftShare textarea { margin-top:8px; }
+#draftRequirement { min-width:0; margin:18px 0 0; padding:8px 12px 12px; border:1px solid #384451; border-radius:9px; }
+#draftRequirement legend { padding:0 5px; font-weight:600; }
+#draftRequirement .target-fields { display:flex; flex-wrap:wrap; gap:8px; }
+#draftRequirement label { flex:1 1 160px; min-width:0; margin:4px 0; font-size:13px; color:#bac9d8; }
+#draftRequirement select, #draftRequirement input { margin-top:5px; min-height:40px; font-size:14px; }
+#draftRequirement #draftTargetLabel { flex:0 1 108px; }
+#draftRequirement #draftHint { font-size:13px; margin:6px 0 0; }
+#draftDialog #draftVerified.matched { border-left:3px solid #5eead4; padding-left:10px; color:#99f6e4; }
 #draftDialog textarea { font:13px/1.5 ui-monospace,monospace; margin-bottom:8px; }
 #draftDialog button:enabled:hover, #draftDialog :focus-visible { outline:2px solid #38bdf8; }
 #draftDialog #draftSave:enabled { background:#38bdf8; color:#0e1014; font-weight:600; }
@@ -25,7 +36,7 @@
 #draftDialog th, #draftDialog td { padding:8px 4px; border-bottom:1px solid #334050; text-align:right; }
 #draftDialog tr > :first-child { text-align:left; }
 #draftDialog .changed { color:#7dd3fc; background:#132937; font-weight:600; }
-#draftDialog #draftStatus { color:#fcd596; }
+#draftDialog #draftStatus { color:#fcd596; scroll-margin-bottom:12px; }
 .design-grid > .source-tabs { flex-wrap:wrap; }
 #cad {
   color-scheme:dark; color:#edf0f5; background:#14171f; padding:0; border:1px solid #384451;

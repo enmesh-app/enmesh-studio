@@ -15,7 +15,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .drafts import check_size, draft_prompt, parse_draft, require_review, review_token
+from .cad_worker.solidcraft import CadWorkerTimeout
+from .drafts import check_constraint, check_size, draft_prompt, hole_centers, parse_draft, require_review, review_token
 from .manual import FeatureError, build_manual, compile_design
 
 PROJECT_ID = re.compile(r"[0-9a-f]{32}\Z")
@@ -365,12 +366,12 @@ class ProjectStore:
             return None
 
     def review_draft(self, identifier: str, revision_id: str, *, dimension: str | None = None,
-                     draft: str | None = None) -> dict:
+                     draft: str | None = None, constraint: dict | None = None) -> dict:
         revision, _ = self.revision(identifier, revision_id)
         if self.get(identifier)["revisions"][-1]["id"] != revision_id:
             raise ProjectRequestConflictError("A newer revision exists. Reopen the design before review.")
         if draft is None:
-            return {"prompt": draft_prompt(revision, dimension)}
+            return {"prompt": draft_prompt(revision, dimension), "holes": hole_centers(revision["manual"])}
         design, changes = parse_draft(revision, draft)
         self.model_bytes(identifier, revision_id)
         with tempfile.TemporaryDirectory(prefix="studio-draft-") as folder:
@@ -378,15 +379,20 @@ class ProjectStore:
                                   base=self.design_base(design, identifier), interactive=True)
         measured = result["report"]["measurements"]
         size = check_size(changes["size_mm"], measured)
+        if constraint is not None:
+            changes["constraint_result"] = check_constraint(design, measured, constraint)
         if self.get(identifier)["revisions"][-1]["id"] != revision_id:
             raise ProjectRequestConflictError("A newer revision exists. Reopen the design before review.")
         return {**changes, "size_mm": size, "before_size_mm": revision["measurements"]["bbox_mm"],
-                "volume_mm3": measured["volume_mm3"], "review_token": review_token(revision, draft)}
+                "volume_mm3": measured["volume_mm3"], "review_token": review_token(revision, draft, constraint)}
 
-    def approve_draft(self, identifier: str, revision_id: str, request_id: str, draft: str, token: str) -> dict:
+    def approve_draft(self, identifier: str, revision_id: str, request_id: str, draft: str, token: str,
+                      constraint: dict | None = None) -> dict:
         revision, _ = self.revision(identifier, revision_id)
         design, changes = parse_draft(revision, draft)
-        require_review(revision, draft, token)
+        require_review(revision, draft, token, constraint)
+        if constraint is not None:
+            changes["constraint"] = constraint
         return self.start_run(identifier, "Reviewed dimension edit", revision_id, request_id,
                               manual=design, expected_head=revision_id, reviewed_change=changes)
 
@@ -523,7 +529,11 @@ class ProjectStore:
                 result = build_manual(design=run["manual"], output=temp, worker=worker,
                                       base=self.design_base(run["manual"], identifier))
                 if "reviewed_change" in run:
-                    check_size(run["reviewed_change"]["size_mm"], result["report"]["measurements"])
+                    reviewed = dict(run["reviewed_change"])
+                    measurements = result["report"]["measurements"]
+                    check_size(reviewed["size_mm"], measurements)
+                    if "constraint" in reviewed:
+                        reviewed["constraint_result"] = check_constraint(run["manual"], measurements, reviewed["constraint"])
             else:
                 result = self._assistant_result(identifier, run_id, run, folder, parent, history, worker, temp, path)
             if not isinstance(result, dict) or result.get("state") not in ("ready", "needs_input", "failed"):
@@ -589,7 +599,7 @@ class ProjectStore:
                 if "manual" in run:
                     revision.update(origin="manual", manual=run["manual"])
                     if "reviewed_change" in run:
-                        revision["reviewed_change"] = run["reviewed_change"]
+                        revision["reviewed_change"] = reviewed
                 if step.is_file() and step.stat().st_size > 0:
                     revision["step_sha256"] = hashlib.sha256(step.read_bytes()).hexdigest()
                 if design_brief is not None:
@@ -622,6 +632,8 @@ class ProjectStore:
                 message = "Enmesh could not finish this request. You can retry or edit your description."
                 if "manual" in run:
                     message = "SolidCraft could not build one closed part. Review the sketch, depth and feature overlap."
+                if isinstance(error, CadWorkerTimeout):
+                    message = "SolidCraft timed out. Try again or simplify the sketch."
                 if isinstance(error, FeatureError):
                     message = str(error)
                 if run.get("parent_revision_id"):

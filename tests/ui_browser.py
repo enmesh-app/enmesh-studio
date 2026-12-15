@@ -578,15 +578,21 @@ with sync_playwright() as playwright:
         'source_sha256': 'a' * 64, 'step_sha256': 'b' * 64, 'mesh_sha256': 'c' * 64}]}
     draft = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True)
     draft.route('**/api/**', respond)
+    spacing = {'kind': 'spacing', 'first': 2, 'second': 3, 'target_mm': 17}
     def check_draft(route):
         body = route.request.post_data_json
         assert body['revision_id'] == 'original'
         if 'dimension' in body:
-            route.fulfill(json={'prompt': 'Share BlockLength'})
+            route.fulfill(json={'prompt': 'Share BlockLength', 'holes': [
+                {'feature': i, 'plane': 'XY', 'offset': 0, 'x': x, 'y': 0} for i, x in [(2, -6), (3, 6)]]})
         else:
+            result = {}
+            if 'constraint' in body:
+                assert body['constraint'] == spacing
+                result['constraint_result'] = {'label': 'Holes 2 and 3', 'target_mm': 17, 'actual_mm': 17}
             route.fulfill(json={'dimension': 'BlockLength', 'before_mm': 20, 'value_mm': 25,
                                 'before_size_mm': [20, 10, 3], 'size_mm': [25, 10, 3],
-                                'volume_mm3': 750, 'review_token': 'fixture'})
+                                'volume_mm3': 750, 'review_token': 'fixture', **result})
     draft.route('**/api/projects/block/drafts/review', check_draft)
     previous_calls = len(calls)
     draft.goto(f'http://127.0.0.1:{server.server_port}/index.html?design=block&rev=original')
@@ -621,12 +627,29 @@ with sync_playwright() as playwright:
     draft.locator('#draftCheck').click()
     expect(draft.locator('#draftSave')).to_be_enabled()
     expect(draft.locator('#draftRows .changed')).to_have_count(2)
+    expect(draft.locator('#draftVerified')).to_contain_text('reply only')
     assert draft.locator('#draftDialog').evaluate('el => el.scrollWidth <= el.clientWidth')
     draft.locator('#draftEdit').click()
+    draft.locator('#draftKind').select_option('spacing')
+    draft.locator('#draftTarget').fill('17')
+    draft.locator('#draftFirst').select_option('2')
+    draft.locator('#draftSecond').select_option('2')
+    draft.locator('#draftCheck').click()
+    expect(draft.locator('#draftStatus')).to_contain_text('different holes')
+    expect(draft.locator('#draftSave')).to_be_disabled()
+    draft.locator('#draftSecond').select_option('3')
+    assert draft.locator('#draftDialog').evaluate('el => el.scrollWidth <= el.clientWidth')
+    draft.locator('#draftCheck').click()
+    expect(draft.locator('#draftVerified')).to_contain_text('Target 17 mm')
+    expect(draft.locator('#draftSave')).to_be_enabled()
+    draft.locator('#draftEdit').click()
+    draft.locator('#draftTarget').fill('16')
     expect(draft.locator('#draftSave')).to_be_disabled()
     draft.locator('#draftDismiss').click()
     draft.locator('#openDraft').click()
     expect(draft.locator('#draftInput')).to_have_value('')
+    expect(draft.locator('#draftKind')).to_have_value('')
+    expect(draft.locator('#draftTarget')).to_have_value('')
     assert len(calls) == previous_calls
     draft.close()
     del projects['block']
