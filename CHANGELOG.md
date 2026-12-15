@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.3](https://github.com/enmesh-app/enmesh-studio/compare/v0.1.2...v0.1.3) (2026-12-15)
+
+
+### Features
+
+* **studio:** run Studio in a container and return CAD edits in the browser ([#65](https://github.com/enmesh-app/enmesh-studio/issues/65)) ([ba85182](https://github.com/enmesh-app/enmesh-studio/commit/ba851826ac1b27cd1c060796104cb3b8234ae06f))
+
+
+### Documentation
+
+* lead the Studio README with a mounting plate quick start ([#60](https://github.com/enmesh-app/enmesh-studio/issues/60)) ([3f9774b](https://github.com/enmesh-app/enmesh-studio/commit/3f9774bbf3e9f314c2a893406df2220b9a6ee064))
+* **studio:** describe decision models by task and clarify trademark ownership ([#61](https://github.com/enmesh-app/enmesh-studio/issues/61)) ([d9b0d01](https://github.com/enmesh-app/enmesh-studio/commit/d9b0d01108702a6107ecbefb19b7b3647fdb03d6))
+* **studio:** explain design workflows and printer compatibility ([#58](https://github.com/enmesh-app/enmesh-studio/issues/58)) ([a71737a](https://github.com/enmesh-app/enmesh-studio/commit/a71737a07d6eba275f2d0699b06929452e41a7fa))
+
 ## [0.1.2](https://github.com/enmesh-app/enmesh-studio/compare/v0.1.1...v0.1.2) (2026-12-13)
 
 
