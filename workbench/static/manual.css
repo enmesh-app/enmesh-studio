@@ -1,5 +1,32 @@
 #manualCard { grid-area:2/2; padding:16px 22px; border-left:1px solid #d5dde8; }
 #manualHint { line-height:1.55; font-size:15px; }
+#openDraft { margin-top:8px; }
+#draftDialog {
+  color-scheme:dark; color:#edf0f5; background:#14171f; border:1px solid #384451;
+  border-radius:14px; width:min(560px,94vw); max-height:92dvh; padding:0; font-size:14px;
+  box-shadow:0 24px 90px #0009; overflow-wrap:anywhere;
+}
+#draftDialog::backdrop { background:#050b17ae; }
+#draftDialog header, #draftDialog footer {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+  background:#1a222d; padding:14px 20px;
+}
+#draftDialog h2 { margin:0; color:#bae6fd; font-size:18px; }
+#draftSource, #draftDialog p { color:#bac9d8; line-height:1.5; }
+#draftDialog label { display:block; margin:16px 0 8px; font-weight:600; color:#edf0f5; }
+#draftForm, #draftResult, #draftStatus { margin:12px 20px; }
+#draftDialog button, #draftDialog select, #draftDialog textarea {
+  padding:9px 12px; border:1px solid #425467; border-radius:7px; background:#202d3d; color:#edf0f5;
+}
+#draftDialog select, #draftDialog textarea { display:block; width:100%; background:#0e1219; }
+#draftDialog textarea { font:13px/1.5 ui-monospace,monospace; margin-bottom:8px; }
+#draftDialog button:enabled:hover, #draftDialog :focus-visible { outline:2px solid #38bdf8; }
+#draftDialog #draftSave:enabled { background:#38bdf8; color:#0e1014; font-weight:600; }
+#draftDialog table { width:100%; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
+#draftDialog th, #draftDialog td { padding:8px 4px; border-bottom:1px solid #334050; text-align:right; }
+#draftDialog tr > :first-child { text-align:left; }
+#draftDialog .changed { color:#7dd3fc; background:#132937; font-weight:600; }
+#draftDialog #draftStatus { color:#fcd596; }
 .design-grid > .source-tabs { flex-wrap:wrap; }
 #cad {
   color-scheme:dark; color:#edf0f5; background:#14171f; padding:0; border:1px solid #384451;

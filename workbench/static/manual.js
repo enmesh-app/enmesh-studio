@@ -42,6 +42,11 @@ function sketchValue(input, design, seen = new Map()) {
   return i===tokens.length && Math.abs(result)<=1000?Number(result.toFixed(6)):NaN;
 }
 
+function sketchRequestId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
 function createManualEditor(svg, save) {
   const el = id => document.getElementById('cad' + id);
   const dialog = el(''), sketch = el('Sketch'), message = el('Message');
@@ -58,6 +63,7 @@ function createManualEditor(svg, save) {
     const design = (name,variables,...features) => ({name,variables,features,version:1});
     switch (id) {
       case 'blank': return design('Custom part',{},profile('polygon'));
+      case 'block': return design('Block',{BlockLength:20,Width:10,Height:3},box('BlockLength','Width','Height'));
       case 'tray': return design('Open enclosure',{width:60,length:85,height:22},
         box('width','length','height'), box('width-4','length-4','height-2',{operation:'cut',offset:2}));
       case 'adapter': return design('Stepped adapter',{base:36,neck:28,step:15},
@@ -564,8 +570,7 @@ function createManualEditor(svg, save) {
     saving=true;
     const data=JSON.stringify(state.design);
     if(retry?.data!==data) {
-      const bytes=crypto.getRandomValues(new Uint8Array(16));
-      retry={data,id:Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};
+      retry={data,id:sketchRequestId()};
     }
     el('Save').disabled=el('Close').disabled=true;
     dialog.querySelector('.cad-grid').inert=true;

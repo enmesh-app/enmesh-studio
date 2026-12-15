@@ -604,7 +604,7 @@ class LocalHandler(BaseHTTPRequestHandler):
         if path == "/":
             html = STATIC_HTML.read_text(encoding="utf-8").replace("__APP_NAME__", APP_NAME)
             self._response(200, html.encode(), "text/html; charset=utf-8")
-        elif path in ("/manual.js", "/readiness.js", "/solid-view.js", "/manual.css", "/hardware.json"):
+        elif path in ("/manual.js", "/draft.js", "/readiness.js", "/solid-view.js", "/manual.css", "/hardware.json"):
             content_type = {".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
             asset = STATIC_HTML.with_name(path[1:])
             self._response(200, asset.read_bytes(), content_type[asset.suffix] + "; charset=utf-8")
@@ -1139,6 +1139,30 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._error(409, str(exc))
             except PrintbuddyError as exc:
                 self._error(502, str(exc))
+        elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/drafts/review", path):
+            try:
+                body = self._json_body(max_bytes=8 * 1024)
+                if (set(body) not in ({"revision_id", "dimension"}, {"revision_id", "draft"})
+                        or any(not isinstance(value, str) for value in body.values())):
+                    raise ValueError("Choose a dimension or paste a draft.")
+                needs_worker = "draft" in body
+                if needs_worker and not self.server.preview_slot.acquire(blocking=False):
+                    raise ProjectBusyError("A preview is in progress. Try again.")
+                try:
+                    result = self.server.projects.review_draft(path.split("/")[3], **body)
+                finally:
+                    if needs_worker:
+                        self.server.preview_slot.release()
+            except FileNotFoundError:
+                self._error(404, "Revision not found.")
+            except (ProjectBusyError, ProjectRequestConflictError) as exc:
+                self._error(409, str(exc))
+            except (CadWorkerError, OSError):
+                self._error(422, "Check the local CAD worker and the selected revision.")
+            except ValueError as exc:
+                self._error(400, str(exc))
+            else:
+                self._json(200, result)
         elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/runs", path):
             identifier = path.split("/")[3]
             try:
@@ -1149,6 +1173,9 @@ class LocalHandler(BaseHTTPRequestHandler):
                     run = self.server.projects.start_run(identifier, "Local design", request["revision_id"],
                                                          request["request_id"], manual=request["manual"],
                                                          expected_head=request["expected_head"])
+                elif set(request) == {"request_id", "revision_id", "approve_draft", "review_token"}:
+                    run = self.server.projects.approve_draft(identifier, request["revision_id"], request["request_id"],
+                                                            request["approve_draft"], request["review_token"])
                 elif set(request) == {"request_id", "message", "revision_id"}:
                     run = self.server.projects.start_run(identifier, request["message"], request["revision_id"], request["request_id"])
                 else:
