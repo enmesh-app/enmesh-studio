@@ -2,16 +2,71 @@
 
 ## Requirements
 
-- Python 3.11 or later. OIDC sign-in also uses `requirements-oidc.txt`.
-- [SolidCraft](cad-worker.md) for builds and mesh export.
+- Linux host with Docker Compose for the supported container install.
+- [SolidCraft](cad-worker.md) on the host for builds and mesh export.
 - A modern browser.
 
-Studio does not bundle CAD tools, slicers or stock presets.
-For [desktop file exchange](design-workspace.md#use-a-desktop-slicer), start Studio without a slicer.
+Studio does not bundle CAD tools, slicers, or stock presets. Browser file exchange works without a server slicer or desktop helper.
+
+## Container Quick Start
+
+Copy the repository [compose.yaml](../compose.yaml) to a private directory on the Linux host. Run:
+
+```sh
+docker compose up -d
+curl --fail http://127.0.0.1:8765/health
+```
+
+The health endpoint returns `{"status": "ok"}`. Open `http://127.0.0.1:8765/` on the host. Compose runs the image `ghcr.io/enmesh-app/enmesh-studio:latest` with host networking. Studio binds only to `127.0.0.1` by default. The `studio-data` volume holds projects, profiles, revisions, and job data at `/data`. Back up this volume before upgrades. Pin `STUDIO_IMAGE` to a release tag for repeatable installs.
+
+If the registry has no image for your release, use a checkout that includes the Dockerfile.
+Run these commands from its root.
+
+```sh
+docker build -t enmesh-studio:local .
+STUDIO_IMAGE=enmesh-studio:local docker compose up -d --wait
+```
+
+Keep `STUDIO_IMAGE=enmesh-studio:local` in your local `.env` for later Compose commands.
+
+The container runs as UID and GID `10001`. The image includes the optional OIDC libraries, but sign-in stays off until you set the OIDC variables. The image has no SolidCraft or slicer binaries. Use a Compose override to mount trusted host binaries and preset files read-only. Set container paths in the environment:
+
+```yaml
+services:
+  studio:
+    environment:
+      STUDIO_SOLIDCRAFT_BIN: /opt/bin/solidcraft-cli
+      STUDIO_ORCA_CATALOG_ROOT: /opt/orca-catalog/resources/profiles
+      STUDIO_ORCA_CATALOG_VERSION: v2.5.3
+    volumes:
+      - /usr/local/bin/solidcraft-cli:/opt/bin/solidcraft-cli:ro
+      - /opt/orca-catalog:/opt/orca-catalog:ro
+```
+
+Mounting a binary does not guarantee that its host libraries work in the container. Test the exact tool version inside the image before using it. You can instead use browser file exchange with tools on your own computer. Before you publish a custom image that includes third-party tools, review their licenses.
+
+### Remote browser access
+
+Keep the loopback bind and put an HTTPS reverse proxy on the same Linux host. Set `STUDIO_PUBLIC_ORIGIN` to the exact browser origin, such as `https://studio.example.com`, and `STUDIO_TRUSTED_PROXY` to the proxy peer IP, usually `127.0.0.1`. Set both or neither. The proxy must preserve `Host` and `Origin` and send the expected forwarded headers. Studio rejects mismatched origins. If OIDC is off, make the proxy authenticate every user before it forwards requests. Studio grants the `maker` role to every accepted request without OIDC.
+
+The Compose quick start uses Linux host networking, so it has no published ports and must run on Linux. For another network mode, follow [network and reverse-proxy access](#network-and-reverse-proxy-access). Do not bind Studio to a public interface without its HTTPS origin and trusted proxy values.
+
+### Move data from the old launcher
+
+Keep your old release package until the new install works. Stop the launcher, then back up its private `~/.enmesh-studio` directory. Copy its contents into the new Studio volume while Studio is stopped. Set file ownership to UID and GID `10001` so the container can write revisions and jobs. Start the container and inspect your projects before deleting any old copy. For example, from the directory holding `compose.yaml`:
+
+```sh
+docker compose down
+docker compose run --rm --user 0:0 -v "$HOME/.enmesh-studio:/old:ro" \
+  --entrypoint /bin/sh studio -c 'cp -a /old/. /data/ && chown -R 10001:10001 /data'
+docker compose up -d
+```
+
+The one-time copy runs as root so it can read a private old directory and set the new volume's owner. Normal Studio runs as UID `10001`. The copy leaves the old directory intact. Do not run `docker compose down --volumes` against a volume with project data.
 
 ## Install from source
 
-On the server, install Git and Python 3.11 or later.
+For development, install Git and Python 3.11 or later on the server.
 Clone the repository and enter its directory.
 
 ```sh
@@ -202,7 +257,7 @@ At the INFO level, Studio logs the request body without the authorization header
 If the model cannot classify the failure or the probability falls below 0.65, Studio keeps the original category.
 If the service fails, Studio logs a warning and continues with local repair guidance.
 
-## Enmesh Hub Revision Sync and Docker Compose
+## Enmesh Hub Revision Sync
 
 To upload reviewed revisions natively to Enmesh Hub, set these environment variables on Enmesh Studio:
 
@@ -212,39 +267,18 @@ To upload reviewed revisions natively to Enmesh Hub, set these environment varia
 | `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` | Optional browser-accessible Enmesh Hub origin (defaults to API origin) |
 | `STUDIO_ENMESH_HUB_TOKEN_FILE` | Path to a restricted file holding an `enm_...` workspace API key |
 
-Create the token file with mode `0600` before starting Studio. This example uses OrcaSlicer. Mount host-installed `solidcraft-cli` and `OrcaSlicer` binaries plus the matching JSON preset catalog into the container. Enmesh Studio does not bundle `solidcraft-cli` or `OrcaSlicer` binaries in its container image.
+Create the token file with mode `0600` before starting Studio. Mount it read-only and set the container path in `STUDIO_ENMESH_HUB_TOKEN_FILE`. If the registry has no image for your release, use a checkout that includes the Dockerfile.
+Run these commands from its root.
 
-```yaml
-services:
-  enmesh-studio:
-    image: ghcr.io/enmesh-app/enmesh-studio:latest
-    ports:
-      - "127.0.0.1:8765:8765"
-    environment:
-      STUDIO_SOLIDCRAFT_BIN: /opt/bin/solidcraft-cli
-      STUDIO_ORCA_CATALOG_ROOT: /opt/orca-catalog/resources/profiles
-      STUDIO_ORCA_CATALOG_VERSION: v2.5.3
-      STUDIO_ENMESH_HUB_ORIGIN: https://hub.example.com
-      STUDIO_ENMESH_HUB_TOKEN_FILE: /run/secrets/enmesh-hub-token.txt
-    volumes:
-      - ./studio-data:/data
-      - /usr/local/bin/solidcraft-cli:/opt/bin/solidcraft-cli:ro
-      - /opt/orcaslicer/OrcaSlicer:/opt/orca/OrcaSlicer:ro
-      - ./orca-catalog:/opt/orca-catalog:ro
-      - ./secrets/enmesh-hub-token.txt:/run/secrets/enmesh-hub-token.txt:ro
-    command:
-      - python3
-      - -m
-      - workbench
-      - --data-dir
-      - /data
-      - --orca
-      - /opt/orca/OrcaSlicer
-      - --listen
-      - 0.0.0.0
-      - --port
-      - "8765"
+```sh
+docker build -t enmesh-studio:local .
+STUDIO_IMAGE=enmesh-studio:local docker compose up -d --wait
 ```
+
+Keep `STUDIO_IMAGE=enmesh-studio:local` in your local `.env` for later Compose commands.
+
+The container runs as UID `10001`, so that account must be able to read the file. Keep the key outside the repository. For the rest of the container setup, see [container quick start](#container-quick-start).
+
 
 ## Slice Review Reports
 

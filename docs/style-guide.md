@@ -2,11 +2,12 @@
 
 This guide defines code, UI, and doc standards for [Enmesh Suite](https://enmesh.app) Studio code.
 
-## 1. Python Backend and CAD Worker (`workbench/`, `desktop/`)
+## 1. Python Backend and CAD Worker (`workbench/`)
 
 - Target Python 3.11+ and prefer the standard library for HTTP serving, JSON parsing, subprocesses, hashing, and unit tests. Keep optional packages isolated in `requirements-oidc.txt`.
 - Add type annotations on public functions and use dataclasses or TypedDicts for job, revision, and profile records.
 - Treat uploaded models, preset files, and exchange directories as untrusted input.
+- Ship a browser workbench in a container. Keep SolidCraft and slicer binaries on optional, read-only operator mounts. Make browser file exchange work without a desktop helper.
 - Use `dir_fd` and `O_NOFOLLOW` on shared exchange directories (`workbench/desktop_exchange.py`) and call `subprocess.run([...], shell=False)` instead of shell strings.
 - External HTTP clients (`workbench/printbuddy.py`, `workbench/manyfold.py`) must compare `SHA-256` checksums and reconcile on network timeouts rather than sending duplicate `POST` uploads.
 - Keep fixtures under `tests/` synthetic or publicly licensed with zero real secrets, printer IPs, or private models.

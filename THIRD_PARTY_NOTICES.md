@@ -61,8 +61,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Desktop launcher
+## Container runtime
 
-The launcher includes the Python runtime and the PyInstaller bootloader.
-The archive includes the Python license and the PyInstaller license with its bootloader exception.
-The package excludes CAD binaries, slicers and preset libraries.
+The container image uses the official Python 3.12 slim image and its Debian base packages. Their licenses remain with those packages. The image excludes CAD binaries, slicers, and preset libraries.

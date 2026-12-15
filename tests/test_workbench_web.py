@@ -508,6 +508,42 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertIn("Other", data["external"])
         self.assertNotIn("/missing/private", str(data))
 
+    def test_browser_revision_edit_is_available_to_each_maker(self):
+        self.assertEqual(self.request("GET", "/api/session")[1]["desktop"], "local")
+        self.assertEqual(self.request("GET", "/api/desktop-sessions/active"), (200, {"edit": None}))
+        self.server.auth = Mock()
+        self.server.desktop_subject = None
+        for subject in ("first", "second"):
+            self.server.auth.role.return_value = "maker"
+            self.server.auth.subject.return_value = subject
+            self.assertEqual(self.request("GET", "/api/session")[1]["desktop"], "local")
+            self.assertEqual(self.request("GET", "/api/desktop-sessions/active")[0], 200)
+        self.server.auth.role.return_value = "viewer"
+        self.assertNotIn("desktop", self.request("GET", "/api/session")[1])
+        self.assertEqual(self.request("GET", "/api/desktop-sessions/active")[0], 403)
+
+    def test_shared_external_exchange_requires_an_enrolled_subject(self):
+        settings = {
+            "STUDIO_OIDC_ISSUER": "https://login.example", "STUDIO_OIDC_CLIENT_ID": "studio",
+            "STUDIO_OIDC_CLIENT_SECRET_FILE": str(self.root / "oidc-secret"),
+            "STUDIO_OIDC_VIEWER_GROUP": "viewers", "STUDIO_OIDC_MAKER_GROUP": "makers",
+            "ENMESH_DESKTOP_EXCHANGE": str(self.root / "shared-exchange"),
+            "ENMESH_DESKTOP_URL": "https://cad.example", "ENMESH_DESKTOP_SUBJECT": "",
+        }
+        with patch.dict("os.environ", settings), patch("workbench.web.OIDCAuth"):
+            with self.assertRaisesRegex(ValueError, "enroll one OIDC subject"):
+                LocalServer(("127.0.0.1", 0), self.store, public_origin="https://studio.example",
+                            trusted_proxy="127.0.0.1")
+
+    def test_external_exchange_without_enrollment_denies_makers(self):
+        self.server.desktop_url = "https://cad.example"
+        self.server.desktop_subject = None
+        self.server.auth = Mock()
+        self.server.auth.role.return_value = "maker"
+        self.server.auth.subject.return_value = "unenrolled"
+        self.assertNotIn("desktop", self.request("GET", "/api/session")[1])
+        self.assertEqual(self.request("GET", "/api/desktop-sessions/active")[0], 403)
+
     def test_desktop_sessions_require_the_enrolled_maker(self):
         project, revision, edit = "1" * 32, "2" * 32, "3" * 32
         open_url = f"/api/projects/{project}/revisions/{revision}/desktop"

@@ -223,11 +223,11 @@
       <div class="settings-heading"><h3>Printer profiles</h3><button type="button" id="addProfile" class="primary">Add profile</button></div>
       <p class="muted">Add profile imports OrcaSlicer presets. The server operator configures PrusaSlicer profiles. File exchange needs no local profile.</p>
       <div id="toolSetup" class="settings-card">
-        <h3>Tools on this computer</h3>
+        <h3>Tools on this server</h3>
         <p id="toolStatus" role="status"></p>
-        <p>For local slicing, install OrcaSlicer or PrusaSlicer and restart the launcher. Use Add profile for OrcaSlicer. PrusaSlicer needs a server profile.</p>
-        <p>Without a local slicer, choose File exchange to download STL and review G-code.</p>
-        <a href="https://enmesh.app/docs/studio/configuration/#local-slicers" target="_blank" rel="noopener noreferrer">Set up a local slicer</a>
+        <p>For server-side slicing, the operator installs OrcaSlicer or PrusaSlicer in the Studio container and restarts it. Use Add profile for OrcaSlicer. PrusaSlicer needs a server profile.</p>
+        <p>Without a server slicer, choose File exchange to download STL and review G-code from your own slicer.</p>
+        <a href="https://enmesh.app/docs/studio/configuration/#local-slicers" target="_blank" rel="noopener noreferrer">Set up a server slicer</a>
       </div>
       <div id="savedProfiles" aria-label="Saved printer profiles"></div>
       <div class="settings-card hidden" id="profileEditor">
@@ -296,9 +296,9 @@
             <div class="view-toolbar"><strong id="modelViewLabel">Model view</strong><label class="select-wrap"><span class="sr">View angle</span><select id="viewAngle" aria-label="View angle"><option value="review" hidden>Reviewed views</option><option value="iso">Isometric</option><option value="top">Top</option><option value="front">Front</option></select></label></div>
             <div id="geometry"><div class="preview-empty muted">A preview appears after you create or import a model.</div></div>
           </div>
-          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary hidden">Open in SolidCraft Desktop ↗</button><a id="originalFile" class="secondary hidden">Download original</a><button id="openFit" class="secondary maker-only hidden">Fit and print review</button><button id="adaptRevision" class="secondary maker-only hidden">Adapt revision</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStl" class="secondary hidden">Download STL</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to desktop editor</a><div id="editActions" class="hidden">
+          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary maker-only hidden">Edit a copy in your CAD tool</button><a id="originalFile" class="secondary hidden">Download original</a><button id="openFit" class="secondary maker-only hidden">Fit and print review</button><button id="adaptRevision" class="secondary maker-only hidden">Adapt revision</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStl" class="secondary hidden">Download STL</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to your CAD tool</a><div id="editActions" class="hidden">
             <p class="muted">Keep your edited .sc file until Studio shows the new revision.</p>
-            <button type="button" class="secondary" id="editSave">Save revision</button>
+            <button type="button" class="secondary" id="editSave">Save edited revision</button>
             <input type="file" hidden accept=".sc" id="editFile">
             <button type="button" class="secondary" id="editRecover">Recover edit</button>
             <button type="button" class="secondary" id="editClose">Close edit</button>
@@ -306,7 +306,7 @@
         </div>
       </section>
       <section id="manualCard" class="card hidden" aria-labelledby="manualTitle">
-        <div class="cardhead"><h2 id="manualTitle">Parametric design</h2><span class="muted">Local CAD</span></div>
+        <div class="cardhead"><h2 id="manualTitle">Parametric design</h2><span class="muted">Server CAD</span></div>
         <p id="manualHint">Draw a profile or choose a template. Set its dimensions in millimeters and build a solid without AI.</p>
         <button class="primary" id="openManual">Open workbench</button>
         <p class="hint" id="manualStatus" role="status"></p>
@@ -589,10 +589,10 @@
         rememberDesktop(edit);
       }
       if (['conflict','error','expired','closed'].includes(state.state)) {
-        desktopNotice.textContent = state.message || 'Desktop edit closed.';
+        desktopNotice.textContent = state.message || 'Edit session closed.';
         if (['closed','expired'].includes(state.state)) rememberDesktop(null);
       } else {
-        desktopNotice.textContent = state.revision_id ? 'Saved from SolidCraft Desktop.' : 'Open the copy in SolidCraft. Select Save revision to return the edited file.';
+        desktopNotice.textContent = state.revision_id ? 'Edited revision saved.' : 'Edit the downloaded copy in your CAD tool. Select Save edited revision to upload it.';
       }
     } catch (error) {
       if (edit === desktopEdit && onEditedRevision(edit)) desktopNotice.textContent = error.message;
@@ -606,7 +606,7 @@
     const tab = desktopUrl === 'local' ? null : window.open('about:blank', '_blank');
     if (tab) tab.opener = null;
     openDesktop.disabled = true;
-    desktopNotice.textContent = 'Opening working copy…';
+    desktopNotice.textContent = 'Preparing the file…';
     try {
       const state = await request('/api/projects/' + project + '/revisions/' + base + '/desktop',
         {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
@@ -618,10 +618,10 @@
         link.href = '/api/projects/' + project + '/revisions/' + latest + '/model';
         link.download = 'working-copy.sc';
         link.click();
-        desktopNotice.textContent = 'Open the copy in SolidCraft. Select Save revision to return the edited file.';
+        desktopNotice.textContent = 'Edit the downloaded copy in your CAD tool. Select Save edited revision to upload it.';
       } else if (tab && !tab.closed) {
         tab.location.replace(desktopUrl);
-        desktopNotice.textContent = 'Open the copy in SolidCraft. Select Save revision to return the edited file.';
+        desktopNotice.textContent = 'Edit the downloaded copy in your CAD tool. Select Save edited revision to upload it.';
       } else {
         desktopContinue.href = desktopUrl;
         desktopContinue.classList.remove('hidden');
@@ -640,7 +640,7 @@
     clearSelectedJob();
     renderProject(project, edit.revision_id || edit.parent_id);
     rememberDesktop({id:edit.id,project:edit.project_id,base:edit.parent_id,last:edit.revision_id || edit.parent_id});
-    desktopNotice.textContent = edit.message || 'Edit recovered. Select Save revision to return the edited file.';
+    desktopNotice.textContent = edit.message || 'Edit recovered. Select Save edited revision to upload the file.';
   }
   document.getElementById('editRecover').onclick = () => recoverEdit().catch(e => desktopNotice.textContent = e.message);
   editSave.onclick = () => { editFile.value = ''; editFile.click(); };
@@ -664,7 +664,7 @@
     if (!edit) return;
     try {
       await request('/api/desktop-sessions/'+edit.id+'/close', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-      if (edit === desktopEdit) { rememberDesktop(null); desktopNotice.textContent = 'Desktop edit closed.'; }
+      if (edit === desktopEdit) { rememberDesktop(null); desktopNotice.textContent = 'Edit session closed.'; }
     } catch (error) { desktopNotice.textContent = error.message; }
   };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDesktop(); });
@@ -1257,7 +1257,7 @@
     sourceName.textContent = selectedRevision ? `Revision ${revisions.indexOf(selectedRevision) + 1}` : 'Sketch a part, describe it with AI, or import a model.';
     if (workbenchTitle) workbenchTitle.textContent = selectedRevision ? designName : 'New design';
     if(manual?.variant) sourceName.textContent+=' · '+manual.variant;
-    if (selectedRevision?.origin === 'desktop') sourceName.textContent += ' · Desktop edit';
+    if (selectedRevision?.origin === 'desktop') sourceName.textContent += ' · CAD edit';
     bookmark(project.id, selectedRevision?.id);
     setAssembly(null);
     preview(selectedRevision && {...selectedRevision.measurements, preview: selectedRevision.preview || selectedRevision.measurements?.preview},
@@ -1616,7 +1616,7 @@
         evidenceNode.append(list);
       }
     } else if (job.status === 'queued' || job.status === 'processing') {
-      paragraph(reviewNode, 'The local slicer is preparing this job. You can return to it later.', 'muted');
+      paragraph(reviewNode, 'The server slicer is preparing this job. You can return to it later.', 'muted');
     } else if (job.status === 'failed' || job.status === 'interrupted') {
       const retry = document.createElement('button');
       retry.className = 'secondary';
@@ -1916,7 +1916,7 @@
     const engines=settings.engines||['orca'];
     const cadStatus = {missing:'Install SolidCraft CLI to build or export parts.',runner:'Studio can start SolidCraft through uvx. The first build can require a download.',installed:'SolidCraft CLI found.'};
     const names = engines.map(id => id === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer');
-    document.getElementById('toolStatus').textContent = [cadStatus[settings.solidcraft], names.length ? 'Local slicers: ' + names.join(', ') : 'No local slicer found.'].filter(Boolean).join(' ');
+    document.getElementById('toolStatus').textContent = [cadStatus[settings.solidcraft], names.length ? 'Server slicers: ' + names.join(', ') : 'No server slicer found.'].filter(Boolean).join(' ');
     document.getElementById('addProfile').disabled = !engines.includes('orca');
     localProfiles=settings.profiles;
     const previous=engineSelect.value;
@@ -2119,7 +2119,7 @@
       canMake = session.role === 'maker';
       desktopUrl = canMake ? session.desktop || null : null;
       if (desktopUrl) {
-        if (desktopUrl === 'local') openDesktop.textContent = 'Open desktop copy';
+        if (desktopUrl === 'local') openDesktop.textContent = 'Edit a copy in your CAD tool';
         revisionDetails.append(downloadModel, downloadStep);
         try {
           const {edit} = await request('/api/desktop-sessions/active');

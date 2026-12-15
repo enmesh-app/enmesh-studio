@@ -23,7 +23,18 @@ projects = {
         'measurements': {'width_mm': 30, 'depth_mm': 20, 'height_mm': 10},
         'preview': {'points': [[0,0,0],[30,0,0],[0,20,0]], 'faces': [[0,1,2]]}}]},
 }
-server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(PAGE.parent)))
+class BrowserTestHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == '/api/projects/cup/revisions/two/model':
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Length', '12')
+            self.end_headers()
+            self.wfile.write(b'working copy')
+            return
+        super().do_GET()
+
+server = ThreadingHTTPServer(('127.0.0.1', 0), partial(BrowserTestHandler, directory=str(PAGE.parent)))
 Thread(target=server.serve_forever, daemon=True).start()
 with sync_playwright() as playwright:
     browser = playwright.webkit.launch()
@@ -36,6 +47,7 @@ with sync_playwright() as playwright:
     slice_calls = []
     slice_status = 'queued'
     session_role = ['maker']
+    desktop_url = ['https://desktop.example']
     desktop_status = {'id': 'edit', 'state': 'open', 'revision_id': None}
     cad_backend = ['local']
     saved_profiles = [{'id': 'sample', 'name': 'Sample profile', 'source': 'legacy'},
@@ -58,7 +70,7 @@ with sync_playwright() as playwright:
                       'source_revision': {'revision_id': 'changed'},
                       'review': {'source': {'sha256': 'b' * 64},
                                  'artifact': {'sha256': 'c' * 64, 'size': 100}, 'review': {}}}
-        data = {'session': {'role': session_role[0], 'oidc': True, 'desktop': 'https://desktop.example', 'printbuddy': True},
+        data = {'session': {'role': session_role[0], 'oidc': True, 'desktop': desktop_url[0], 'printbuddy': True},
                 'profiles': [{'id': 'sample', 'name': 'Sample profile'},
                              {'id': 'long', 'name': 'A long profile name for narrow screens'}],
                 'assistant': {'configured': True}, 'projects': [{'id': key, 'name': key} for key in projects],
@@ -547,13 +559,13 @@ with sync_playwright() as playwright:
     manual.route('**/api/**', respond)
     manual.add_init_script('window.open = () => null')
     manual.goto(f'http://127.0.0.1:{server.server_port}/index.html?design=cup&rev=two')
-    manual.get_by_role('button', name='Open in SolidCraft Desktop').click()
-    expect(manual.get_by_role('link', name='Continue to desktop editor')).to_have_attribute(
+    manual.get_by_role('button', name='Edit a copy in your CAD tool').click()
+    expect(manual.get_by_role('link', name='Continue to your CAD tool')).to_have_attribute(
         'href', 'https://desktop.example')
     projects['cup']['revisions'].append({**new_rev, 'id': 'edited', 'origin': 'desktop', 'parent_id': 'two'})
     manual.locator('#editFile').set_input_files({'name':'edit.sc','mimeType':'application/octet-stream','buffer':b'changed'})
     expect(manual.locator('#revision')).to_have_value('edited', timeout=10000)
-    expect(manual.locator('#sourceName')).to_contain_text('Desktop edit')
+    expect(manual.locator('#sourceName')).to_contain_text('CAD edit')
     manual.locator('#revision').select_option('two')
     manual.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(manual.locator('#sourceName')).to_have_text('Revision 1')
@@ -563,6 +575,24 @@ with sync_playwright() as playwright:
     manual.get_by_role('button', name='Close edit').click()
     expect(manual.locator('#editActions')).to_be_hidden()
     manual.close()
+
+    desktop_url[0] = 'local'
+    desktop_status.update(state='open', revision_id=None)
+    local_edit = browser.new_page()
+    local_failures = []
+    local_edit.on('pageerror', lambda error: local_failures.append(str(error)))
+    local_edit.on('console', lambda message: local_failures.append(message.text) if message.type == 'error' else None)
+    local_edit.on('requestfailed', lambda request: local_failures.append(request.url))
+    local_edit.on('response', lambda response: local_failures.append(f'{response.status} {response.url}')
+                  if response.status >= 400 else None)
+    local_edit.route('**/api/**', respond)
+    local_edit.goto(f'http://127.0.0.1:{server.server_port}/index.html?design=cup&rev=two')
+    with local_edit.expect_download() as download_info:
+        local_edit.get_by_role('button', name='Edit a copy in your CAD tool').click()
+    assert download_info.value.suggested_filename == 'working-copy.sc'
+    expect(local_edit.locator('#desktopNotice')).to_contain_text('Save edited revision')
+    assert not local_failures, local_failures
+    local_edit.close()
 
     session_role[0] = 'viewer'
     viewer = browser.new_page(viewport={'width': 1024, 'height': 768})
