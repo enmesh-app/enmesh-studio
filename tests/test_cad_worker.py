@@ -9,6 +9,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,6 +19,8 @@ from workbench.cad_worker import (
     resolve_solidcraft_command,
     validate_program_json,
 )
+from workbench.drafts import check_constraint
+from workbench.projects import ProjectStore
 
 
 def _live_worker() -> SolidCraftWorker | None:
@@ -206,6 +209,39 @@ class ValidationTests(unittest.TestCase):
 
 @unittest.skipIf(LIVE_WORKER is None, "solidcraft-cli runtime is unavailable")
 class LiveSolidCraftWorkerTests(unittest.TestCase):
+    def test_save_and_reopen_tray_with_four_drilled_posts(self) -> None:
+        assert LIVE_WORKER is not None
+        base = dict(plane="XY", enabled=True, shape="rectangle", x=0, y=0)
+        features = [
+            dict(base, operation="add", width="Width", height="Height", depth=20, offset=0),
+            dict(base, operation="cut", width="Width-2*Wall", height="Height-2*Wall",
+                 depth="20-Floor", offset="Floor"),
+            dict(base, operation="cut", width=14, height="Wall+2", y="(Wall-Height)/2", depth=10, offset=10),
+        ]
+        for operation, diameter in (("add", 8), ("cut", 3)):
+            for y in ("9-Height/2", "Height/2-9"):
+                for x in ("9-Width/2", "Width/2-9"):
+                    features.append(dict(base, shape="circle", operation=operation, diameter=diameter, gap=0,
+                                         x=x, y=y, depth=6, offset="Floor"))
+        design = dict(version=1, name="Cable tray", features=features,
+                      variables=dict(Width=102, Height=64, Wall=4, Floor=3))
+        with tempfile.TemporaryDirectory() as temp:
+            with closing(ProjectStore(Path(temp), worker=LIVE_WORKER)) as store:
+                pid = store.create()["id"]
+                run = store.start_run(pid, "Tray", None, "tray", manual=design, wait=True)
+                self.assertEqual(run["state"], "ready", run["message"])
+            with closing(ProjectStore(Path(temp), worker=LIVE_WORKER)) as store:
+                revision, = store.get(pid)["revisions"]
+                for read in (store.model_bytes, store.mesh_bytes, store.step_bytes):
+                    self.assertTrue(read(pid, revision["id"]))
+                measured = revision["measurements"]
+                self.assertEqual(measured["bbox_mm"], [102, 64, 20])
+                shell = 102*64*20 - 94*56*17 - 14*4*10
+                posts = 4 * math.pi * (4**2 - 1.5**2) * 6
+                self.assertAlmostEqual(measured["volume_mm3"], shell + posts, delta=0.01)
+                target = dict(kind="spacing", first=8, second=9, target_mm=84)
+                self.assertEqual(check_constraint(revision["manual"], measured, target)["actual_mm"], 84)
+
     def test_build_edit_loft_step_roundtrip_and_failure_diagnostics(self) -> None:
         assert LIVE_WORKER is not None
         with tempfile.TemporaryDirectory() as temp:
