@@ -148,6 +148,117 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertEqual(self.request("POST", route, headers=headers, body=content), (200, b"one body"))
         self.assertEqual(self.store.list(), [])
 
+    def draft_fixture(self):
+        store = self.server.projects
+        project = store.create()["id"]
+        design = {"version": 1, "name": "Private project", "variables": {"BlockLength": 20, "Height": 3},
+                  "features": [dict(shape="rectangle", operation="add", plane="XY", enabled=True,
+                                    width="BlockLength", height=10, depth="Height", x=0, y=0, offset=0)]}
+
+        def build(program, parent, output, checks, *, inspect_results, interactive=False):
+            commands = json.loads(program)["commands"]
+            length = commands[1]["params"]["corner"][0] * 2
+            volume = length * 30
+            inspect_results([{}, {}, {}, {}, {"volume": volume, "bodies": [{}]}])
+            for ext in ("sc", "stl", "step"):
+                (output / f"model.{ext}").write_bytes(program.encode())
+            return {"measurements": {"volume_mm3": volume, "closed": True, "solid_count": 1,
+                                      "bbox_mm": [length, 10, 3]}}
+
+        self.worker.build.side_effect = build
+        run = store.start_run(project, "Block", None, "first", manual=design, wait=True)
+        rid = run["revision_id"]
+
+        def post(route="drafts/review", **body):
+            return self.request("POST", f"/api/projects/{project}/{route}", headers={"Content-Type": "application/json"},
+                                body=json.dumps({"revision_id": rid, **body}).encode())
+
+        status, payload = post(dimension="BlockLength")
+        self.assertEqual(status, 200)
+        for private in (project, rid, "Private project", "Height", "commands", "sha256"):
+            self.assertNotIn(private, payload["prompt"])
+        draft = json.loads(payload["prompt"].split("Current values: ")[1])
+        self.assertEqual(draft["size_mm"], [20, 10, 3])
+        draft.update(value_mm=25, size_mm=[25, 10, 3])
+        return project, rid, post, draft
+
+    def test_draft_requires_review_then_saves_one_measured_revision(self):
+        project, rid, post, draft = self.draft_fixture()
+        store = self.server.projects
+        before = store.get(project)
+        text = json.dumps(draft)
+        status, review = post(draft=text)
+        self.assertEqual(status, 200)
+        self.assertEqual([review["before_mm"], review["value_mm"], review["volume_mm3"]], [20, 25, 750])
+        self.assertFalse(self.worker.build.call_args.args[2].exists())
+        self.assertEqual(store.get(project), before)
+        approval = dict(approve_draft=text, request_id="accept", review_token=review["review_token"])
+        changed = json.dumps(dict(draft, value_mm=26, size_mm=[26, 10, 3]))
+        self.assertEqual(post("runs", **{**approval, "approve_draft": changed})[0], 400)
+        with patch("workbench.drafts._REVIEW_KEY", b"restart"):
+            self.assertEqual(post("runs", **approval)[0], 400)
+        self.assertEqual(store.get(project), before)
+        status, run = post("runs", **approval)
+        self.assertEqual(status, 202)
+        self.assertEqual(self.wait_for_design(project, run["id"])["state"], "ready")
+        self.assertEqual(post("runs", **approval)[1]["id"], run["id"])
+        first, second = store.get(project)["revisions"]
+        self.assertEqual(first, before["revisions"][0])
+        self.assertEqual(second["parent_id"], rid)
+        self.assertEqual(second["manual"]["variables"], {"BlockLength": 25, "Height": 3})
+        self.assertEqual(second["measurements"]["bbox_mm"], [25, 10, 3])
+        self.assertEqual(self.store.list(), [])
+        self.assertNotIn("review_token", json.dumps(store.get(project)))
+
+    def wait_for_design(self, project, run_id):
+        for _ in range(200):
+            run = self.server.projects.run(project, run_id)
+            if run["state"] not in ("queued", "working"):
+                return run
+            time.sleep(0.01)
+        self.fail("Design did not finish")
+
+    def test_bad_drafts_never_submit_commands_or_create_runs(self):
+        project, rid, post, draft = self.draft_fixture()
+        store = self.server.projects
+        before = store.get(project)
+        for raw in ("not JSON", "[]" * 600, "[]", None, draft,
+                    json.dumps(draft).replace("{", '{"value_mm": 28,', 1),
+                    *(json.dumps({**draft, **change}) for change in (
+                        {"commands": [{"command": "file.export"}]}, {"ref": "old"}, {"dimension": "Height"},
+                        {"value_mm": True}, {"value_mm": 20}, {"value_mm": 1001}, {"value_mm": "25 + 2"},
+                        {"value_mm": float("nan")}, {"size_mm": [25, 10]}, {"size_mm": [25, False, 3]}))):
+            with self.subTest(raw=raw):
+                self.assertEqual(post(draft=raw)[0], 400)
+        self.assertEqual(self.worker.build.call_count, 1)
+        self.assertEqual(post(draft=json.dumps(dict(draft, size_mm=[26, 10, 3])))[0], 400)
+        self.assertEqual(store.latest_run(project)["revision_id"], rid)
+        self.assertEqual(store.get(project), before)
+
+    def test_new_head_blocks_draft_and_save_rechecks_geometry(self):
+        project, rid, post, draft = self.draft_fixture()
+        store = self.server.projects
+        original = store.get(project)
+        text = json.dumps(draft)
+        token = post(draft=text)[1]["review_token"]
+        build = self.worker.build.side_effect
+
+        def wrong_size(*args, **kwargs):
+            result = build(*args, **kwargs)
+            result["measurements"]["bbox_mm"][1] = 11
+            return result
+
+        self.worker.build.side_effect = wrong_size
+        _, run = post("runs", approve_draft=text, review_token=token, request_id="wrong-size")
+        self.assertEqual(self.wait_for_design(project, run["id"])["state"], "failed")
+        self.assertEqual(store.get(project), original)
+        self.worker.build.side_effect = build
+        store.start_run(project, "Manual", rid, "other", manual=original["revisions"][0]["manual"],
+                        expected_head=rid, wait=True)
+        self.assertEqual(post(draft=text)[0], 409)
+        self.assertEqual(post("runs", approve_draft=text, review_token=token, request_id="late")[0], 409)
+        self.assertEqual(len(store.get(project)["revisions"]), 2)
+
     def test_manual_preview_uses_only_local_geometry_and_creates_no_project(self):
         route = "/api/manual/preview"
         headers = {"Content-Type": "application/json"}
@@ -632,6 +743,9 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertEqual(self.request("POST", runs, headers=headers, body=b"{}")[0], 403)
         self.assertEqual(self.request("POST", "/api/manual/preview", headers=headers, body=b"{}")[0], 403)
         self.assertEqual(self.request("POST", "/api/manual/preview", body=b"{}")[0], 401)
+        drafts = f"/api/projects/{project_id}/drafts/review"
+        self.assertEqual(self.request("POST", drafts, headers=headers, body=b"{}")[0], 403)
+        self.assertEqual(self.request("POST", drafts, body=b"{}")[0], 401)
         manual = json.dumps({"request_id": "sketch", "revision_id": None, "expected_head": None,
                              "manual": {"version": 1, "name": "Plate", "variables": {}, "features": []}}).encode()
         self.assertEqual(self.request("POST", runs, headers={**headers, "Content-Type": "application/json"},

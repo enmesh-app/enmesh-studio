@@ -47,6 +47,57 @@ For example, a cut outside the plate removes no material.
 Move the cut back onto the plate or use Undo.
 The last saved revision stays intact.
 
+## Review an external draft
+
+For a known size, select Edit sketch and change the shared dimension yourself.
+If you want a second opinion, ask an external assistant for one numeric change.
+You need a saved sketch with a named number on the latest revision.
+Formulas stay in the sketch. Studio recalculates the features that use that number.
+
+### Try a block
+
+1. Open the workbench. Choose Block, select Load template, then select Build and save revision.
+2. Select Review external draft. Choose `BlockLength`.
+3. Read the prompt. It includes the dimension name, value, overall size and a reference code.
+   It omits your project name, files, conversation and credentials.
+4. Select Copy prompt. Paste it into your own client and add a request.
+
+   > Change BlockLength from 20 to 25 mm along X. Keep Y at 10 mm and Z at 3 mm.
+
+5. Paste only the JSON reply into Studio. Select Check draft.
+6. Compare the current and proposed dimensions. For this block, only the length and overall X change.
+7. Select Dismiss to leave the original alone. To keep the change, select Save new revision.
+
+Studio accepts only `ref`, `dimension`, `value_mm` and `size_mm`.
+The last field lists the expected X, Y and Z sizes in millimeters.
+Keep the reference from your own prompt. It identifies the revision and dimension.
+Studio builds its own CAD commands and checks a temporary solid on the local worker.
+Each overall size must match the proposal within 0.001 mm.
+If the size differs, check the sketch and linked features. Never guess a size to pass the check.
+
+If you edit the reply, check it again. If a newer revision exists, open it and copy a fresh prompt.
+Closing the review before approval discards the draft.
+Studio checks the solid again on save and keeps the previous revision.
+A save never slices the part, queues a job or starts a printer.
+
+### Client access and limits
+
+Sign in through your own client. Check the account and available quota first.
+Disable paid overages and unrelated tools. If billing is unclear or quota runs out, stop and edit the sketch directly.
+Studio never needs your subscription credentials. It does not launch the client or send it data.
+Keep the CAD worker token private. Anyone with that token can run CAD operations.
+
+In the [Studio trial](https://github.com/enmesh-app/enmesh-studio/issues/68), each client received one sample prompt.
+
+| Client | Access and limits | Result |
+| --- | --- | --- |
+| Codex CLI 0.177.4 | ChatGPT sign-in with plan usage available | Correct length and all three sizes |
+| Antigravity CLI 1.5.31 | Google sign-in with Gemini quota in both the five-hour and weekly windows. AI credits off. | Correct length and all three sizes |
+
+The manual edit and both replies produced the same CAD commands.
+Each result was one closed 25 × 10 × 3 mm solid with a volume of 750 mm³.
+These checks cover geometry. Check the fit of the actual part separately.
+
 ## Measure the draft
 
 1. Drag the solid to rotate it.

@@ -555,6 +555,38 @@ with sync_playwright() as playwright:
     narrow.get_by_role('button', name='Close settings').click()
     assert not failures, failures
     narrow.close()
+    projects['block'] = {'id': 'block', 'messages': [], 'revisions': [{
+        'id': 'original', 'measurements': plate, 'manual': {'variables': {'BlockLength': 20}, 'features': []}}]}
+    draft = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True)
+    draft.route('**/api/**', respond)
+    def check_draft(route):
+        body = route.request.post_data_json
+        assert body['revision_id'] == 'original'
+        if 'dimension' in body:
+            route.fulfill(json={'prompt': 'Share BlockLength'})
+        else:
+            route.fulfill(json={'dimension': 'BlockLength', 'before_mm': 20, 'value_mm': 25,
+                                'before_size_mm': [20, 10, 3], 'size_mm': [25, 10, 3],
+                                'volume_mm3': 750, 'review_token': 'fixture'})
+    draft.route('**/api/projects/block/drafts/review', check_draft)
+    previous_calls = len(calls)
+    draft.goto(f'http://127.0.0.1:{server.server_port}/index.html?design=block&rev=original')
+    draft.locator('#openDraft').click()
+    expect(draft.locator('#draftPrompt')).to_have_value('Share BlockLength')
+    expect(draft.locator('#draftSave')).to_be_disabled()
+    draft.locator('#draftInput').fill('{"dimension":"BlockLength","ref":"sample","value_mm":25,"size_mm":[25,10,3]}')
+    draft.locator('#draftCheck').click()
+    expect(draft.locator('#draftSave')).to_be_enabled()
+    expect(draft.locator('#draftRows .changed')).to_have_count(2)
+    assert draft.locator('#draftDialog').evaluate('el => el.scrollWidth <= el.clientWidth')
+    draft.locator('#draftEdit').click()
+    expect(draft.locator('#draftSave')).to_be_disabled()
+    draft.locator('#draftDismiss').click()
+    draft.locator('#openDraft').click()
+    expect(draft.locator('#draftInput')).to_have_value('')
+    assert len(calls) == previous_calls
+    draft.close()
+    del projects['block']
     manual = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True)
     manual.route('**/api/**', respond)
     manual.add_init_script('window.open = () => null')

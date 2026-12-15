@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .drafts import check_size, draft_prompt, parse_draft, require_review, review_token
 from .manual import FeatureError, build_manual, compile_design
 
 PROJECT_ID = re.compile(r"[0-9a-f]{32}\Z")
@@ -363,8 +364,34 @@ class ProjectStore:
                     continue
             return None
 
+    def review_draft(self, identifier: str, revision_id: str, *, dimension: str | None = None,
+                     draft: str | None = None) -> dict:
+        revision, _ = self.revision(identifier, revision_id)
+        if self.get(identifier)["revisions"][-1]["id"] != revision_id:
+            raise ProjectRequestConflictError("A newer revision exists. Reopen the design before review.")
+        if draft is None:
+            return {"prompt": draft_prompt(revision, dimension)}
+        design, changes = parse_draft(revision, draft)
+        self.model_bytes(identifier, revision_id)
+        with tempfile.TemporaryDirectory(prefix="studio-draft-") as folder:
+            result = build_manual(design=design, output=Path(folder), worker=self._worker or self.cad.worker("local"),
+                                  base=self.design_base(design, identifier), interactive=True)
+        measured = result["report"]["measurements"]
+        size = check_size(changes["size_mm"], measured)
+        if self.get(identifier)["revisions"][-1]["id"] != revision_id:
+            raise ProjectRequestConflictError("A newer revision exists. Reopen the design before review.")
+        return {**changes, "size_mm": size, "before_size_mm": revision["measurements"]["bbox_mm"],
+                "volume_mm3": measured["volume_mm3"], "review_token": review_token(revision, draft)}
+
+    def approve_draft(self, identifier: str, revision_id: str, request_id: str, draft: str, token: str) -> dict:
+        revision, _ = self.revision(identifier, revision_id)
+        design, changes = parse_draft(revision, draft)
+        require_review(revision, draft, token)
+        return self.start_run(identifier, "Reviewed dimension edit", revision_id, request_id,
+                              manual=design, expected_head=revision_id, reviewed_change=changes)
+
     def start_run(self, identifier: str, message: str, revision_id: str | None, request_id: str, *, wait: bool = False,
-                  manual: dict | None = None, expected_head: str | None = None) -> dict:
+                  manual: dict | None = None, expected_head: str | None = None, reviewed_change: dict | None = None) -> dict:
         if manual is not None:
             compile_design(manual)
             self.design_base(manual, identifier)
@@ -388,7 +415,8 @@ class ProjectStore:
                 existing_runs.append(existing)
                 if existing.get("request_id") == request_id:
                     if (existing.get("message_input") != message.strip() or existing.get("requested_revision_id") != revision_id
-                            or existing.get("manual") != manual or existing.get("expected_head") != expected_head):
+                            or existing.get("manual") != manual or existing.get("expected_head") != expected_head
+                            or existing.get("reviewed_change") != reviewed_change):
                         raise ProjectRequestConflictError("request_id already belongs to a different request")
                     return existing
             # Reject unavailable execution before persisting a paid or retryable request.
@@ -428,6 +456,8 @@ class ProjectStore:
                    "revision_id": None, "created_at": _now(), "updated_at": _now()}
             if manual is not None:
                 run.update(manual=manual, expected_head=expected_head, reply_to_run_id=None)
+                if reviewed_change is not None:
+                    run["reviewed_change"] = reviewed_change
             (folder / "runs").mkdir(exist_ok=True, mode=0o700)
             _save(self._run_path(identifier, run_id), run)
             future = self._executor.submit(self._process_run, identifier, run_id)
@@ -492,6 +522,8 @@ class ProjectStore:
                     _save(path, run)
                 result = build_manual(design=run["manual"], output=temp, worker=worker,
                                       base=self.design_base(run["manual"], identifier))
+                if "reviewed_change" in run:
+                    check_size(run["reviewed_change"]["size_mm"], result["report"]["measurements"])
             else:
                 result = self._assistant_result(identifier, run_id, run, folder, parent, history, worker, temp, path)
             if not isinstance(result, dict) or result.get("state") not in ("ready", "needs_input", "failed"):
@@ -556,6 +588,8 @@ class ProjectStore:
                             "created_at": _now()}
                 if "manual" in run:
                     revision.update(origin="manual", manual=run["manual"])
+                    if "reviewed_change" in run:
+                        revision["reviewed_change"] = run["reviewed_change"]
                 if step.is_file() and step.stat().st_size > 0:
                     revision["step_sha256"] = hashlib.sha256(step.read_bytes()).hexdigest()
                 if design_brief is not None:

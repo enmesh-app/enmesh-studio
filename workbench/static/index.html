@@ -309,6 +309,7 @@
         <div class="cardhead"><h2 id="manualTitle">Parametric design</h2><span class="muted">Server CAD</span></div>
         <p id="manualHint">Draw a profile or choose a template. Set its dimensions in millimeters and build a solid without AI.</p>
         <button class="primary" id="openManual">Open workbench</button>
+        <button class="secondary" id="openDraft" hidden>Review external draft</button>
         <p class="hint" id="manualStatus" role="status"></p>
       </section>
       <section class="card" id="assistantCard" aria-labelledby="assistantHeading">
@@ -369,6 +370,29 @@
     </div>
   </main>
 </div>
+<dialog id="draftDialog" aria-labelledby="draftTitle">
+  <header><h2 id="draftTitle">Review external draft</h2><span id="draftSource"></span></header>
+  <div id="draftForm">
+    <label for="draftDimension">1. Choose one dimension</label>
+    <select id="draftDimension"></select>
+    <p>Studio sends nothing to an assistant. If you paste this prompt into another app, it sees the dimension, overall size and a reference code. Add your request there.</p>
+    <textarea id="draftPrompt" aria-label="Prompt to share" readonly rows="4"></textarea>
+    <button id="draftCopy">Copy prompt</button>
+    <label for="draftInput">2. Paste the JSON reply</label>
+    <textarea id="draftInput" rows="3" placeholder="Paste one JSON object here" autocomplete="off" spellcheck="false"></textarea>
+    <button id="draftCheck" disabled>Check draft</button>
+  </div>
+  <div id="draftResult" hidden>
+    <table aria-label="Measured dimension changes">
+      <thead><tr><th>Dimension</th><th>Current (mm)</th><th>Draft (mm)</th></tr></thead>
+      <tbody id="draftRows"></tbody>
+    </table>
+    <p>Linked features can change with this dimension. Check the saved part before you print.</p>
+    <button id="draftEdit">Edit draft</button>
+  </div>
+  <p id="draftStatus" role="status"></p>
+  <footer><button id="draftDismiss">Dismiss</button><button id="draftSave" disabled>Save new revision</button></footer>
+</dialog>
 <dialog id="cad" aria-labelledby="cadHeading">
   <div class="cad-bar">
     <h2 id="cadHeading">Sketch</h2>
@@ -383,6 +407,7 @@
       <h3 id="cadFrom">Start from</h3>
       <select aria-label="Template" id="cadTemplate">
         <option value="blank">Blank polygon</option><option value="plate">Mounting plate</option>
+        <option value="block">Block</option>
         <option value="tray">Open enclosure</option><option value="adapter">Stepped adapter</option>
         <option value="fit">Fit test strip</option><option value="jig">Drill guide</option>
       </select>
@@ -507,6 +532,7 @@
 <script src="/readiness.js"></script>
 <script src="/solid-view.js"></script>
 <script src="/manual.js"></script>
+<script src="/draft.js"></script>
 <script>
 (() => {
   const jobsNode = document.getElementById('jobs');
@@ -808,6 +834,7 @@
     if (!working && previewStatus.classList.contains('busy')) setPreviewStatus();
     watchingRun = working;
     document.getElementById('openManual').disabled = working || !canMake;
+    document.getElementById('openDraft').disabled = working || !canMake;
     sendButton.disabled = working || !assistantConfigured || !canMake;
     revisionSelect.disabled = working || !currentProject?.revisions?.length;
     if (prepareSlice) prepareSlice.disabled = working || !canMake || !activeSource;
@@ -846,6 +873,7 @@
     setPreviewStatus();
     sourceEpoch++;
     activeSource = null;
+    document.getElementById('openDraft').hidden = true;
     for(const id of ['openFit','adaptRevision','adaptImport','originalFile']) document.getElementById(id).classList.add('hidden');
     setAssembly(null);
     showSliceSetup(false);
@@ -1199,6 +1227,8 @@
     const revisions = Array.isArray(project.revisions) ? project.revisions : [];
     selectedRevision = revisions.find(revision => revision.id === preferredRevision) || revisions.at(-1) || null;
     const manual = selectedRevision?.manual;
+    document.getElementById('openDraft').hidden = !canMake || selectedRevision !== revisions.at(-1) ||
+      !Object.values(manual?.variables || {}).some(value => typeof value === 'number');
     const original=revisions.find(r=>r.origin==='import');
     const download=document.getElementById('originalFile');
     download.classList.toggle('hidden',!original);
@@ -1211,7 +1241,9 @@
       chooseMode(drawing ? 'manual' : 'describe', false);
     }
     document.getElementById('openManual').textContent = manual ? 'Edit sketch' : 'Open workbench';
-    document.getElementById('manualStatus').textContent = manual ? manual.features.length + ' features · ' + Object.keys(manual.variables).length + ' shared dimensions' : '';
+    const countLabel = (n, name) => n + ' ' + name + (n === 1 ? '' : 's');
+    document.getElementById('manualStatus').textContent = manual ?
+      countLabel(manual.features.length, 'feature') + ' · ' + countLabel(Object.keys(manual.variables).length, 'shared dimension') : '';
     const stl = document.getElementById('downloadStl');
     stl.classList.toggle('hidden', !selectedRevision?.mesh_sha256);
     if (selectedRevision?.mesh_sha256) stl.href = '/api/projects/' + project.id + '/revisions/' + selectedRevision.id + '/stl';
@@ -2165,7 +2197,7 @@
       assistantNotice.textContent = error.message;
     }
   }
-  const editor = createManualEditor(svgElement, async (design, requestId) => {
+  async function saveSketch(design, requestId, approval) {
     if (!canMake || watchingRun) throw new Error('Wait for the active build.');
     const epoch = sourceEpoch;
     const post = body => ({method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
@@ -2179,7 +2211,7 @@
         bookmark(created.id, null);
       }
       const path = '/api/projects/' + currentProject.id;
-      let run = await request(path + '/runs', post({
+      let run = await request(path + '/runs', post(approval || {
         manual:design, request_id:requestId, revision_id:selectedRevision?.id || null,
         expected_head:currentProject.revisions.at(-1)?.id || null
       }));
@@ -2198,7 +2230,17 @@
     } finally {
       if (epoch === sourceEpoch) setWorking(false);
     }
+  }
+  const editor = createManualEditor(svgElement, saveSketch);
+  const reviewDraft = createDraftReview(request, (projectId, approval) => {
+    if (projectId !== currentProject?.id || approval.revision_id !== selectedRevision?.id) {
+      throw new Error('The active revision changed. Reopen the design.');
+    }
+    return saveSketch(null, null, approval);
   });
+  document.getElementById('openDraft').onclick = () => {
+    if (canMake && !watchingRun && selectedRevision?.manual) reviewDraft(currentProject, selectedRevision);
+  };
   document.getElementById('openManual').onclick = () => {
     if (canMake && !watchingRun) editor.open(selectedRevision?.manual, selectedRevision?.id || currentProject?.id || 'new',
       currentProject?.revisions.find(r=>r.id===selectedRevision?.manual?.base?.revision)?.measurements);
