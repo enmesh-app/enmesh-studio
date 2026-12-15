@@ -50,7 +50,14 @@ function sketchRequestId() {
 function createManualEditor(svg, save) {
   const el = id => document.getElementById('cad' + id);
   const dialog = el(''), sketch = el('Sketch'), message = el('Message');
-  const solid=createSolidView(el);
+  const solid=createSolidView(el, (status, error='') => {
+    // A preview outage must not block a valid save. The server checks every save.
+    const linked=Boolean(state.design.template);
+    el('Save').disabled=saving || (linked && (status==='checking' || status==='invalid'));
+    if (linked) {
+      el('Problem').textContent=status==='unavailable' ? 'Preview unavailable. Studio will check the part on save.' : error;
+    }
+  });
   const fits = [['Press', -0.1], ['Snug', 0.05], ['Sliding', 0.15], ['Free', 0.35]];
   const profile = (shape, extra = {}) => ({
     shape, operation:'add', plane:'XY', x:0, y:0, offset:0, depth:5, enabled:true,
@@ -59,8 +66,27 @@ function createManualEditor(svg, save) {
   });
   const box = (width,height,depth,extra) => profile('rectangle',{width,height,depth,...extra});
   const bore = (diameter,depth,extra) => profile('circle',{operation:'cut',diameter,depth,...extra});
+  let catalog;
+  async function loadCatalog() {
+    if (catalog) return;
+    try {
+      const response=await fetch('/api/manual/templates');
+      if (!response.ok) throw new Error();
+      catalog=await response.json();
+      el('Mechanical').replaceChildren(...Object.entries(catalog).map(([id,spec])=>new Option(spec.name,id)));
+      el('CatalogError').hidden=true;
+      if (state.design.template) render();
+    } catch {
+      el('CatalogError').hidden=false;
+    }
+  }
   function template(id) {
     const design = (name,variables,...features) => ({name,variables,features,version:1});
+    if (catalog && Object.hasOwn(catalog,id)) {
+      const spec=catalog[id];
+      const variables=Object.fromEntries(Object.entries(spec.inputs).map(([key,[,v]])=>[key,v]));
+      return {...design(spec.name,variables,...structuredClone(spec.features)),template:id};
+    }
     switch (id) {
       case 'blank': return design('Custom part',{},profile('polygon'));
       case 'block': return design('Block',{BlockLength:20,Width:10,Height:3},box('BlockLength','Width','Height'));
@@ -129,6 +155,7 @@ function createManualEditor(svg, save) {
     frame();
     showSketch();
   };
+  el('Customize').onclick=()=>change(()=>delete state.design.template);
   function showSketch() {
     if(el('Panes').dataset.view==='solid') document.querySelector('.cad-views [data-view="both"]').click();
     // The feature controls follow the drawing on phones. Return to the canvas
@@ -268,8 +295,39 @@ function createManualEditor(svg, save) {
     el('Source').replaceChildren(...sources);
     el('Relate').disabled=!sources.length;
   }
+  function parameters(design) {
+    el('Inputs').replaceChildren();
+    const spec=catalog?.[design.template];
+    el('PatternName').textContent=spec?.name || design.name;
+    el('PatternHint').textContent=spec?.hint || 'Loading template dimensions…';
+    if (!spec) return;
+    el('Template').value=design.template;
+    for (const [key,[label]] of Object.entries(spec.inputs)) {
+      const wrap=document.createElement('label'), input=document.createElement('input');
+      wrap.textContent=label;
+      input.type='number';
+      input.min='0.01';input.max='1000';input.step='any';
+      input.value=design.variables[key];
+      input.inputMode='decimal';
+      // All keystrokes in one edit share one Undo entry.
+      let editing=false;
+      input.onblur=()=>editing=false;
+      input.oninput=()=>{
+        const set=()=>design.variables[key]=input.value==='' ? '' : input.valueAsNumber;
+        if (editing) { set();message.textContent='Unsaved changes'; }
+        else change(set,false);
+        editing=true;
+        frame();
+      };
+      wrap.append(input);
+      el('Inputs').append(wrap);
+    }
+  }
   function render() {
     const {design,index}=state, f=current();
+    dialog.toggleAttribute('data-linked',Boolean(design.template));
+    el('Parameters').hidden=!design.template;
+    if (design.template) parameters(design);
     el('Name').value=design.name;
     el('Variant').value=design.variant||'';
     el('Base').textContent=design.base?'Source revision '+design.base.revision.slice(0,8)+' · The sketch shows your edits. Solid shows the complete part.':'';
@@ -277,10 +335,12 @@ function createManualEditor(svg, save) {
     const list=el('List');
     list.replaceChildren();
     design.features.forEach((item,i)=>{
-      const title=(i+1)+'  '+item.operation+' '+item.shape+(item.ref?' · '+item.ref:'')+(item.enabled?'':' · off');
+      const name=catalog?.[design.template]?.labels[i] || item.operation+' '+item.shape;
+      const title=(i+1)+'  '+name+(item.ref?' · '+item.ref:'')+(item.enabled?'':' · off');
       const b=button(list,title,()=>{state.index=i;render();});
       b.setAttribute('aria-pressed',String(index===i));
     });
+    if (design.template) { draw();return; }
     const base=design.features[0], fixed=!!base.edge || 'wall' in base;
     el('Up').disabled=index===0 || (fixed && index===1);
     el('Down').disabled=index===design.features.length-1 || (fixed && index===0);
@@ -350,18 +410,23 @@ function createManualEditor(svg, save) {
     // SolidCraft's XZ sketch ordinate follows negative world Z.
     const basis={XY:{tip:[x,y,d],normal:[0,0,1]}, XZ:{tip:[x,d,-y],normal:[0,1,0]},
                  YZ:{tip:[d,x,y],normal:[1,0,0]}};
-    solid.update(state.design,f.enabled && !f.revolve?basis[f.plane]:null);
+    solid.update(state.design,!state.design.template && f.enabled && !f.revolve?basis[f.plane]:null);
   }
   function draw() {
     const f=current();
     el('Undo').disabled=!undo.length;
+    const linked=Boolean(state.design.template);
+    if (linked) {
+      const size=catalog?.[state.design.template]?.size.map(value);
+      el('Envelope').textContent=size?.every(n=>Number.isFinite(n) && n>0) ? size.join(' × ') : '—';
+    }
     el('Redo').disabled=!redo.length;
     el('Plane').textContent=f.plane+' · mm';
     const depth=value(f.depth);
     for(const k of ['Grip','Less','More']) el(k).disabled=Boolean(f.revolve);
-    const linked=['x','y','width','height','diameter','depth'].map(k=>f[k]).concat(f.points?.flat()||[])
-      .filter(v=>typeof v==='string').map(v=>v.split(/[+-]/)[0]);
-    el('Link').textContent=linked.length?'Drag a named dimension to edit it. Edit formulas and constraints in the fields.':'';
+    const hasFormula=['x','y','width','height','diameter','depth'].map(k=>f[k]).concat(f.points?.flat()||[])
+      .some(v=>typeof v==='string');
+    el('Link').textContent=hasFormula?'Drag a named dimension to edit it. Edit formulas and constraints in the fields.':'';
     el('Grip').textContent='Depth '+(Number.isFinite(depth)?round(depth)+' mm':'invalid');
     const info=f.shape==='rectangle'?[value(f.width),value(f.height)].map(round).join(' × ')+' mm':
       f.shape==='circle'?'Ø '+round(value(f.diameter)+value(f.gap))+' mm':f.points.length+' corners';
@@ -370,7 +435,8 @@ function createManualEditor(svg, save) {
       if(gesture?.moved) solid.editing();
       else preview();
     }
-    el('Tool').textContent=f.shape==='polygon'?'Tap the grid to add a corner. Drag a square to move it. The outline closes automatically.':
+    el('Tool').textContent=linked?'Select a profile to inspect it. Change the template dimensions to resize the part.':
+      f.shape==='polygon'?'Tap the grid to add a corner. Drag a square to move it. The outline closes automatically.':
       'Drag a profile to move it or a square to resize it. Blue adds material. Orange cuts it.';
     if (state.design.name==='Fit test strip') el('Tool').textContent+=' Left to right: press, snug, sliding, free. Print this strip before choosing a fit.';
     if (el('Diameter')) {
@@ -429,7 +495,7 @@ function createManualEditor(svg, save) {
         }
       }
     }
-    sketch.append(...handles);
+    if (!linked) sketch.append(...handles);
     if(invalid) message.textContent='Review the dimensions. The sketch omits invalid profiles.';
   }
   // A drag is one history entry, regardless of the number of pointer events.
@@ -468,6 +534,13 @@ function createManualEditor(svg, save) {
   };
   function begin(e) {
     if(e.button!==0 || gesture || saving) return;
+    if(state.design.template) {
+      if(e.target.dataset.feature!==undefined) {
+        state.index=Number(e.target.dataset.feature);
+        render();
+      }
+      return;
+    }
     const vector=e.currentTarget===el('Axis')?solid.axisVector():null;
     if(e.currentTarget===el('Axis') && !vector) return;
     const depth=e.currentTarget===grip || vector;
@@ -601,6 +674,7 @@ function createManualEditor(svg, save) {
     }
     dialog.showModal();
     dialog.scrollTop=0;
+    loadCatalog();
     preview();
     if(!parts) {
       el('Pocket').disabled=true;

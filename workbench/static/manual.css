@@ -68,6 +68,7 @@
 #cad .cad-bar:last-child { top:auto; bottom:0; border:0; border-top:1px solid #303a47; }
 #cadName, #cadMessage { flex:1 1 160px; }
 #cad #cadSave { color:#07141d; background:#38bdf8; border-color:#38bdf8; font-weight:650; }
+#cad #cadSave:disabled { color:#a0b1c1; background:#202d3d; border-color:#3b485b; cursor:default; }
 .cad-grid { display:grid; grid-template-columns:216px minmax(0,1fr) 284px; }
 .cad-grid > section { min-width:0; padding:18px; }
 .cad-center { background:#10151e; border-inline:1px solid #303c4d; }
@@ -79,6 +80,19 @@
 #cadFields button { grid-column:1/-1; }
 #cad #cadKey { width:90px; }
 #cad #cadTemplate, #cad #cadApply, #cad #cadPart { width:100%; margin-bottom:7px; }
+#cad[data-linked] .cad-custom { display:none; }
+#cad[data-linked] #cadList button { text-transform:none; }
+#cad[data-linked] #cadOut { margin-left:auto; }
+#cad[data-linked] #cadSketch { cursor:pointer; }
+#cad #cadPatternName { color:#bae6fd; font-size:16px; margin-bottom:12px; }
+#cad .cad-envelope { padding:10px 12px; border:1px solid #2e5264; background:#0f2230; border-radius:8px; color:#abc8d9; font-size:12px; }
+#cad #cadEnvelope { display:block; margin-top:4px; color:#e1f6ff; font:600 17px/1.4 ui-monospace,monospace; overflow-wrap:anywhere; }
+#cadInputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:end; }
+#cadInputs label { font-size:13px; }
+#cadInputs input { font-size:15px; width:100%; }
+#cad #cadProblem { color:#ffcb8f; }
+#cad #cadCustomize { width:100%; margin-top:6px; }
+#cad #cadCustomize + p { color:#9aaaba; margin:6px 0; }
 #cad #cadPocket { margin-top:10px; }
 @media (max-width:940px) {
   .cad-grid { grid-template-columns: minmax(0,1fr) 260px; }
@@ -90,7 +104,8 @@
 }
 @media (max-width:640px) {
   .cad-grid { display:flex; flex-direction:column; }
-  .cad-center { order:-1; }
+  .cad-center { order:-2; }
+  #cadParameters { order:-1; }
   #cad .cad-bar, .cad-grid > section { padding:12px; }
   #cad .cad-bar:first-child { position:static; }
   #cad #cadSave { flex:auto; }

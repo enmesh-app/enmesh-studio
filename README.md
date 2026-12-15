@@ -39,6 +39,7 @@ The plate and both holes share one thickness. As you change it, the holes still 
 | Start with | Next step |
 | --- | --- |
 | A sketch | [Edit the solid](docs/design-workspace.md#model-a-part-interactively) and link dimensions across features. |
+| Hole spacing and edge margins | [Size a plate, flange or tray](docs/design-workspace.md#size-a-mechanical-part) without an AI provider. |
 | A suggestion from your own assistant | [Review a dimension change](docs/design-workspace.md#review-an-external-draft) before you save a revision. |
 | A SolidCraft or STEP file | [Adapt the part](docs/design-workspace.md#adapt-an-existing-part) or [return a CAD edit](desktop/README.md) as a new revision. |
 | An assembly | [Inspect the bodies](docs/design.md#slice-an-assembly) and export one or the whole plate. |

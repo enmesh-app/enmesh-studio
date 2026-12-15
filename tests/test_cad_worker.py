@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import unittest
 from contextlib import closing
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,7 +20,10 @@ from workbench.cad_worker import (
     resolve_solidcraft_command,
     validate_program_json,
 )
+from workbench.cad_worker.measurements import _material_intervals
+from workbench.cad_worker.solidcraft import _parse_stl_triangles
 from workbench.drafts import check_constraint
+from workbench.mechanical import TEMPLATES
 from workbench.projects import ProjectStore
 
 
@@ -209,38 +213,83 @@ class ValidationTests(unittest.TestCase):
 
 @unittest.skipIf(LIVE_WORKER is None, "solidcraft-cli runtime is unavailable")
 class LiveSolidCraftWorkerTests(unittest.TestCase):
-    def test_save_and_reopen_tray_with_four_drilled_posts(self) -> None:
+    def test_save_and_reopen_mechanical_templates_at_two_sizes(self) -> None:
         assert LIVE_WORKER is not None
-        base = dict(plane="XY", enabled=True, shape="rectangle", x=0, y=0)
-        features = [
-            dict(base, operation="add", width="Width", height="Height", depth=20, offset=0),
-            dict(base, operation="cut", width="Width-2*Wall", height="Height-2*Wall",
-                 depth="20-Floor", offset="Floor"),
-            dict(base, operation="cut", width=14, height="Wall+2", y="(Wall-Height)/2", depth=10, offset=10),
-        ]
-        for operation, diameter in (("add", 8), ("cut", 3)):
-            for y in ("9-Height/2", "Height/2-9"):
-                for x in ("9-Width/2", "Width/2-9"):
-                    features.append(dict(base, shape="circle", operation=operation, diameter=diameter, gap=0,
-                                         x=x, y=y, depth=6, offset="Floor"))
-        design = dict(version=1, name="Cable tray", features=features,
-                      variables=dict(Width=102, Height=64, Wall=4, Floor=3))
-        with tempfile.TemporaryDirectory() as temp:
-            with closing(ProjectStore(Path(temp), worker=LIVE_WORKER)) as store:
-                pid = store.create()["id"]
-                run = store.start_run(pid, "Tray", None, "tray", manual=design, wait=True)
-                self.assertEqual(run["state"], "ready", run["message"])
-            with closing(ProjectStore(Path(temp), worker=LIVE_WORKER)) as store:
-                revision, = store.get(pid)["revisions"]
-                for read in (store.model_bytes, store.mesh_bytes, store.step_bytes):
-                    self.assertTrue(read(pid, revision["id"]))
-                measured = revision["measurements"]
-                self.assertEqual(measured["bbox_mm"], [102, 64, 20])
-                shell = 102*64*20 - 94*56*17 - 14*4*10
-                posts = 4 * math.pi * (4**2 - 1.5**2) * 6
-                self.assertAlmostEqual(measured["volume_mm3"], shell + posts, delta=0.01)
-                target = dict(kind="spacing", first=8, second=9, target_mm=84)
-                self.assertEqual(check_constraint(revision["manual"], measured, target)["actual_mm"], 84)
+        for key, edits, sizes in [
+            ("window-v1", dict(SpacingX=76, SpacingY=36, Margin=10, Thickness=8), ([80, 44, 6], [96, 56, 8])),
+            ("flange-v1", dict(Spacing=58, Hub=34, Bore=16), ([60, 60, 15], [72, 72, 15])),
+            ("tray-v1", dict(SpacingX=84, SpacingY=46, Floor=3, Wall=4), ([84, 52, 20], [102, 64, 20])),
+        ]:
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as temp:
+                spec = TEMPLATES[key]
+                defaults = {name: default for name, (_, default) in spec["inputs"].items()}
+                with closing(ProjectStore(Path(temp), worker=LIVE_WORKER)) as store:
+                    pid = store.create()["id"]
+                    parent = None
+                    for i, changes in enumerate(({}, edits)):
+                        design = dict(version=1, name=spec["name"], template=key, features=spec["features"],
+                                      variables={**defaults, **changes})
+                        run = store.start_run(pid, key, parent, str(i), manual=design, expected_head=parent, wait=True)
+                        self.assertEqual(run["state"], "ready", run["message"])
+                        parent = run["revision_id"]
+                with closing(ProjectStore(Path(temp), worker=LIVE_WORKER)) as store:
+                    original, resized = store.get(pid)["revisions"]
+                    self.assertEqual(resized["parent_id"], original["id"])
+                    for revision, expected in zip((original, resized), sizes):
+                        rid = revision["id"]
+                        self.assertTrue(store.model_bytes(pid, rid))
+                        self.assertTrue(store.step_bytes(pid, rid))
+                        measured = revision["measurements"]
+                        self.assertEqual(measured["bbox_mm"], expected)
+                        self.assertTrue(measured["closed"])
+                        self.assertEqual(measured["solid_count"], 1)
+                        self.check_template_geometry(revision, _parse_stl_triangles(store.mesh_bytes(pid, rid)))
+
+    def check_template_geometry(self, revision, triangles):
+        def material(x, y, *expected):
+            spans = _material_intervals(triangles, 2, [x, y, 0])
+            self.assertEqual([round(z, 3) for pair in spans for z in pair], list(expected))
+
+        design = revision["manual"]
+        v, measured = design["variables"], revision["measurements"]
+        w, h, d = measured["bbox_mm"]
+        if design["template"] == "flange-v1":
+            r, hub, bore = w/2, v["Hub"]/2, v["Bore"]/2
+            volume = math.pi * (r*r*5 + hub*hub*10 - bore*bore*15 - 4*2.5**2*5)
+            material(bore-0.2, 0)
+            material(bore+0.2, 0, 0, 15)
+            material(hub+0.2, 0, 0, 5)
+            for p in (7-r, r-7):
+                material(p, 2.3)
+                material(p, 2.7, 0, 5)
+                material(2.3, p)
+                material(2.7, p, 0, 5)
+            pair = (6, 7, w - 14)
+        elif design["template"] == "window-v1":
+            volume = (w*h - 28*16)*d - 4*math.pi*(2**2*d + (4**2 - 2**2)*2)
+            material(13.8, 0)
+            material(14.2, 0, 0, d)
+            x, y = w/2-v["Margin"], h/2-v["Margin"]
+            for a, b in product((-x, x), (-y, y)):
+                material(a+1.8, b)
+                material(a+2.2, b, 0, d-2)
+                material(a+4.2, b, 0, d)
+            pair = (4, 6, 2*x)
+        else:
+            wall, floor = v["Wall"], v["Floor"]
+            shell = w*h*20 - (w-2*wall)*(h-2*wall)*(20-floor) - 14*wall*10
+            volume = shell + 4*math.pi*(4**2 - 1.5**2)*6
+            material(0, 0, 0, floor)
+            material(0, (wall-h)/2, 0, 10)
+            material(7.2, (wall-h)/2, 0, 20)
+            for a, b in product((9-w/2, w/2-9), (9-h/2, h/2-9)):
+                material(a+1.3, b, 0, floor)
+                material(a+1.7, b, 0, floor+6)
+                material(a+4.2, b, 0, floor)
+            pair = (8, 10, w-18)
+        self.assertAlmostEqual(measured["volume_mm3"], volume, delta=0.01)
+        target = dict(kind="spacing", first=pair[0], second=pair[1], target_mm=pair[2])
+        self.assertEqual(check_constraint(design, measured, target)["actual_mm"], pair[2])
 
     def test_build_edit_loft_step_roundtrip_and_failure_diagnostics(self) -> None:
         assert LIVE_WORKER is not None

@@ -4,6 +4,7 @@ Run with a Playwright-equipped Python and an installed WebKit browser.
 """
 import base64
 import json
+import sys
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -11,6 +12,8 @@ from functools import partial
 from playwright.sync_api import expect, sync_playwright
 
 PAGE = Path(__file__).resolve().parents[1] / 'workbench/static/index.html'
+sys.path.insert(0, str(PAGE.parents[2]))
+from workbench.mechanical import TEMPLATES
 plate = {'length_mm': 80, 'width_mm': 20, 'thickness_mm': 3, 'hole_count': 0,
          'hole_diameter_mm': 0, 'hole_spacing_mm': 0, 'centers_mm': []}
 cup = {'shape': 'cup', 'outer_diameter_mm': 36, 'height_mm': 24,
@@ -71,6 +74,7 @@ with sync_playwright() as playwright:
                       'review': {'source': {'sha256': 'b' * 64},
                                  'artifact': {'sha256': 'c' * 64, 'size': 100}, 'review': {}}}
         data = {'session': {'role': session_role[0], 'oidc': True, 'desktop': desktop_url[0], 'printbuddy': True},
+                'manual/templates': TEMPLATES,
                 'profiles': [{'id': 'sample', 'name': 'Sample profile'},
                              {'id': 'long', 'name': 'A long profile name for narrow screens'}],
                 'assistant': {'configured': True}, 'projects': [{'id': key, 'name': key} for key in projects],
@@ -487,7 +491,13 @@ with sync_playwright() as playwright:
         if len(previews) == 2:
             route.fulfill(json={"busy": True})
             return
-        depth = design['variables']['thickness']
+        if design.get('template') == 'window-v1' and design['variables']['Margin'] <= 4:
+            route.fulfill(json={'error': 'Increase the edge margin.', 'invalid': True})
+            return
+        if design.get('template') == 'window-v1' and design['variables']['Margin'] == 7:
+            route.fulfill(json={'error': 'Preview unavailable.'})
+            return
+        depth = design['variables'].get('thickness', design['variables'].get('Thickness', 4))
         route.fulfill(json={
             'mesh': {'points': [[-38, -21, depth], [38, -21, depth], [38, 21, depth], [-38, 21, depth]],
                      'faces': [[0, 1, 2], [0, 2, 3]]},
@@ -558,6 +568,31 @@ with sync_playwright() as playwright:
     expect(narrow.locator('#cadDiameter')).to_have_text('Ø 7.9 mm total')
     narrow.locator('#cadRedo').click()
     expect(narrow.locator('#cadDiameter')).to_have_text('Ø 8.15 mm total')
+    narrow.locator('#cadTemplate').select_option('window-v1')
+    narrow.locator('#cadApply').click()
+    inputs = narrow.locator('#cadInputs')
+    expect(narrow.locator('#cadEnvelope')).to_have_text('80 × 44 × 6')
+    inputs.get_by_label('Spacing X').fill('80')
+    expect(narrow.locator('#cadEnvelope')).to_have_text('96 × 44 × 6')
+    inputs.get_by_label('Edge margin').fill('3')
+    expect(narrow.locator('#cadSave')).to_be_disabled()
+    expect(narrow.locator('#cadProblem')).to_contain_text('edge margin')
+    expect(narrow.locator('#cadSave')).to_be_disabled()
+    narrow.locator('#cadUndo').click()
+    expect(inputs.get_by_label('Edge margin')).to_have_value('8')
+    expect(narrow.locator('#cadSave')).to_be_enabled()
+    assert previews[-1]['variables']['SpacingX'] == 80
+    inputs.get_by_label('Edge margin').fill('7')
+    expect(narrow.locator('#cadProblem')).to_contain_text('check the part on save')
+    expect(narrow.locator('#cadSave')).to_be_enabled()
+    narrow.locator('#cadUndo').click()
+    expect(narrow.locator('#cadProblem')).to_be_empty()
+    assert narrow.locator('#cad').evaluate('el => el.scrollWidth <= el.clientWidth')
+    narrow.locator('#cadCustomize').click()
+    expect(narrow.locator('#cadFields')).to_be_visible()
+    expect(inputs).to_be_hidden()
+    narrow.locator('#cadUndo').click()
+    expect(inputs.get_by_label('Spacing X')).to_have_value('80')
     narrow.locator('#cadClose').click()
     narrow.locator('#designHistory summary').click()
     narrow.locator('#projects button[data-project="plate"]').click()
