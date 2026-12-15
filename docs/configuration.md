@@ -229,9 +229,32 @@ export OLLAMA_MODEL=your-model-tag
 ```
 
 Studio uses only the selected provider and its key. It follows no redirects and never switches providers on failure.
-The provider can receive recent messages, design briefs, earlier command drafts, repair feedback, and monochrome renders.
+The provider can receive recent messages, design briefs, earlier command drafts, repair feedback, measured dimensions and monochrome renders.
 Studio excludes CAD files, slicer presets, and G-code from these requests.
 Decision models have separate controls for visual review and error classification. See [conversational CAD](conversational-cad.md) for the design workflow.
+
+### Check an API key with a sample edit
+
+Select **New design** to start a disposable design. Ask the assistant to change one dimension.
+Open the new revision and compare its measurements with the original.
+The provider can charge for API requests. A chat subscription does not configure a Studio API key.
+
+For a repeatable test from the source checkout, use a temporary key and a model that accepts images.
+Use a local SolidCraft worker or add `--hosted` to use the configured HTTPS worker.
+Run one command at a time. Load the matching key from your secret manager before each run.
+
+```sh
+# OPENAI_API_KEY
+PYTHONPATH=. OPENAI_MODEL=gpt-4.1-mini python3 tests/live_provider_edit.py --live openai
+
+# GEMINI_API_KEY
+PYTHONPATH=. GEMINI_MODEL=gemini-3.1-flash-lite python3 tests/live_provider_edit.py --live gemini
+```
+
+The test builds a temporary 20 × 10 × 3 mm block and changes its length to 25 mm.
+It allows one plan, one image assessment and one visual review. It stops before a repair request.
+It checks the original file, the final dimensions and the volume of the closed solid.
+The test never opens an existing project or contacts a printer.
 
 ### Initial visual review
 

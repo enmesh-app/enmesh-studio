@@ -193,12 +193,20 @@ class NativeAdviserTests(unittest.TestCase):
     def test_review_sends_rendered_images_and_brief_without_program_or_profile(self, provider, recognize):
         provider.return_value = {"passed": True, "repair": "none", "observation": "The stepped profile is visible."}
         context = {"request": "Raise the top", "conversation": [], "parent_brief": "Stepped block",
-                   "selected_parent": {"program": "private-source"}, "profile": "private-profile"}
-        _review_geometry(context, "Taller stepped block", b"new image", b"old image", 45)
+                   "selected_parent": {"program": "private-source", "measurements": {"bbox_mm": [20, 10, 3]}},
+                   "profile": "private-profile"}
+        _review_geometry(context, "Taller stepped block", b"new image", b"old image", 45,
+                         report={"measurements": {"bbox_mm": [20, 10, 5], "label": "private-result"}})
         content = provider.call_args.args[1]
         self.assertEqual(content[1:], ["Selected parent", b"old image", "Candidate to review", b"new image"])
         self.assertNotIn("private-", content[0])
-        self.assertEqual(json.loads(content[0])["proposed_brief"], "Taller stepped block")
+        comparison = json.loads(content[0])
+        self.assertEqual(comparison["proposed_brief"], "Taller stepped block")
+        self.assertEqual(comparison["parent_extents_mm"], [20, 10, 3])
+        self.assertEqual(comparison["candidate_extents_mm"], [20, 10, 5])
+        _review_geometry(context, "Brief", b"sheet", None, 45,
+                         report={"measurements": {"bbox_mm": [20, "private-name", 3]}})
+        self.assertIsNone(json.loads(provider.call_args.args[1][0])["candidate_extents_mm"])
         provider.return_value = {"passed": "yes", "observation": "Looks fine."}
         with self.assertRaises(AdviserError):
             _review_geometry(context, "Brief", b"sheet", None, 45)
