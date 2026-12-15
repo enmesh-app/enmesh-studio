@@ -119,7 +119,9 @@ class ProviderTests(unittest.TestCase):
 
     @patch("workbench.providers._opener.open")
     def test_bad_config_does_not_fall_back_to_openai(self, remote):
-        for override in [{"STUDIO_AI_PROVIDER": "unknown"}, {"ANTHROPIC_API_KEY": ""},
+        for override in [{"STUDIO_AI_PROVIDER": "openai", "OPENAI_API_KEY": ""},
+                         {"STUDIO_AI_PROVIDER": "gemini", "GEMINI_API_KEY": ""},
+                         {"STUDIO_AI_PROVIDER": "unknown"}, {"ANTHROPIC_API_KEY": ""},
                          {"ANTHROPIC_MODEL": ""}, {"STUDIO_AI_PROVIDER": "gemini", "GEMINI_MODEL": "../bad"}]:
             with patch.dict(os.environ, configuration("anthropic") | override, clear=True):
                 self.assertFalse(adviser.configure_status()["configured"])
@@ -138,8 +140,9 @@ class ProviderTests(unittest.TestCase):
         for name in PROVIDERS:
             with self.subTest(provider=name), patch.dict(os.environ, configuration(name), clear=True):
                 remote.side_effect = [reply(name, QUESTION, limit=True), io.BytesIO(b"{}"), reply(name, []),
-                                      HTTPError("private", 403, "private", {}, None), TimeoutError()]
-                for reason in ("length limit", "unreadable", "unreadable", "HTTP 403", "timed out"):
+                                      HTTPError("private", 403, "private", {}, None),
+                                      HTTPError("private", 429, "private", {}, None), TimeoutError()]
+                for reason in ("length limit", "unreadable", "unreadable", "HTTP 403", "quota", "timed out"):
                     with self.assertRaisesRegex(adviser.AdviserError, reason) as exc:
                         adviser._native_decision({})
                     self.assertNotIn("private", str(exc.exception))
