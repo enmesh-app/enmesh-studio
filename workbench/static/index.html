@@ -441,10 +441,29 @@
   <div id="draftForm">
     <label for="draftDimension">1. Choose one dimension</label>
     <select id="draftDimension"></select>
-    <p>Studio sends nothing to an assistant. If you paste this prompt into another app, it sees the dimension, overall size and a reference code. Add your request there.</p>
-    <textarea id="draftPrompt" aria-label="Prompt to share" readonly rows="4"></textarea>
+    <p>Studio sends nothing to an assistant. The prompt includes the dimension, overall size and a reference code. Add your request in the other app.</p>
     <button id="draftCopy">Copy prompt</button>
-    <label for="draftInput">2. Paste the JSON reply</label>
+    <details id="draftShare">
+      <summary>View prompt</summary>
+      <textarea id="draftPrompt" aria-label="Prompt to share" readonly rows="4"></textarea>
+    </details>
+    <fieldset id="draftRequirement">
+      <legend>2. Check against your requirements</legend>
+      <div class="target-fields">
+        <label>Check<select id="draftKind">
+          <option value="">Draft dimensions only</option>
+          <option value="X">Overall X</option><option value="Y">Overall Y</option><option value="Z">Overall Z</option>
+          <option value="spacing" disabled>Hole center spacing</option>
+        </select></label>
+        <label id="draftTargetLabel" hidden>Target (mm)<input id="draftTarget" type="number" step="any" min="0.000001" max="1000" inputmode="decimal"></label>
+      </div>
+      <div class="target-fields" id="draftPair" hidden>
+        <label>First hole<select id="draftFirst"></select></label>
+        <label>Second hole<select id="draftSecond"></select></label>
+      </div>
+      <p id="draftHint">Choose a target to check a size independently of the reply.</p>
+    </fieldset>
+    <label for="draftInput">3. Paste the JSON reply</label>
     <textarea id="draftInput" rows="3" placeholder="Paste one JSON object here" autocomplete="off" spellcheck="false"></textarea>
     <button id="draftCheck" disabled>Check draft</button>
   </div>
@@ -453,7 +472,7 @@
       <thead><tr><th>Dimension</th><th>Current (mm)</th><th>Draft (mm)</th></tr></thead>
       <tbody id="draftRows"></tbody>
     </table>
-    <p>Linked features can change with this dimension. Check the saved part before you print.</p>
+    <p id="draftVerified"></p>
     <button id="draftEdit">Edit draft</button>
   </div>
   <p id="draftStatus" role="status"></p>
@@ -1390,6 +1409,8 @@
     preview(selectedRevision && {...selectedRevision.measurements, preview: selectedRevision.preview || selectedRevision.measurements?.preview},
       selectedRevision?.visual_review_sha256 ? `/api/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(selectedRevision.id)}/visual-review` : null);
     const details = revisionDetailsContent;
+    const verified = selectedRevision?.reviewed_change?.constraint_result;
+    if (verified) line(details, verified.label, verified.actual_mm + ' mm (target ' + verified.target_mm + ' mm)');
     if (selectedRevision?.features?.length) {
       for (const feature of selectedRevision.features) line(details, feature.label || feature.name, feature.type);
     }

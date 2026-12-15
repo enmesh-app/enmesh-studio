@@ -148,18 +148,25 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertEqual(self.request("POST", route, headers=headers, body=content), (200, b"one body"))
         self.assertEqual(self.store.list(), [])
 
-    def draft_fixture(self):
+    def draft_fixture(self, *, holes=False):
         store = self.server.projects
         project = store.create()["id"]
         design = {"version": 1, "name": "Private project", "variables": {"BlockLength": 20, "Height": 3},
                   "features": [dict(shape="rectangle", operation="add", plane="XY", enabled=True,
                                     width="BlockLength", height=10, depth="Height", x=0, y=0, offset=0)]}
+        if holes:
+            for x in ("8-BlockLength/2", "BlockLength/2-8"):
+                design["features"].append(dict(shape="circle", operation="cut", plane="XY", enabled=True,
+                                               diameter=2, gap=0, depth="Height", x=x, y=0, offset=0))
 
         def build(program, parent, output, checks, *, inspect_results, interactive=False):
             commands = json.loads(program)["commands"]
             length = commands[1]["params"]["corner"][0] * 2
-            volume = length * 30
-            inspect_results([{}, {}, {}, {}, {"volume": volume, "bodies": [{}]}])
+            volumes = [length * 30 - 9 * i for i in range(len(design["features"]))]
+            probes = iter(volumes)
+            inspect_results([{"volume": next(probes), "bodies": [{}]}
+                             if cmd["command"] == "inspect.center_of_mass" else {} for cmd in commands])
+            volume = volumes[-1]
             for ext in ("sc", "stl", "step"):
                 (output / f"model.{ext}").write_bytes(program.encode())
             return {"measurements": {"volume_mm3": volume, "closed": True, "solid_count": 1,
@@ -181,6 +188,67 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertEqual(draft["size_mm"], [20, 10, 3])
         draft.update(value_mm=25, size_mm=[25, 10, 3])
         return project, rid, post, draft
+
+    def test_draft_checks_linked_holes_and_binds_the_target_to_approval(self):
+        project, rid, post, draft = self.draft_fixture(holes=True)
+        before = self.server.projects.get(project)
+        prompt = post(dimension="BlockLength")[1]
+        self.assertEqual([(h["feature"], h["x"]) for h in prompt["holes"]], [(2, -2), (3, 2)])
+        self.assertNotIn("holes", prompt["prompt"])
+        target = dict(kind="spacing", first=2, second=3, target_mm=80)
+        wrong = json.dumps(dict(draft, value_mm=104, size_mm=[104, 10, 3]))
+        status, result = post(draft=wrong, constraint=target)
+        self.assertEqual(status, 400)
+        self.assertIn("88 mm", result["error"])
+        self.assertIn("80 mm", result["error"])
+        self.assertNotIn("review_token", result)
+        text = json.dumps(dict(draft, value_mm=96, size_mm=[96, 10, 3]))
+        status, review = post(draft=text, constraint=target)
+        self.assertEqual(status, 200)
+        self.assertEqual(review["constraint_result"]["actual_mm"], 80)
+        approval = dict(approve_draft=text, request_id="plate", review_token=review["review_token"])
+        self.assertEqual(post("runs", **approval)[0], 400)
+        for changed in (dict(target, target_mm=88), dict(target, first=3, second=2), None):
+            self.assertEqual(post("runs", **approval, constraint=changed)[0], 400)
+        self.assertEqual(self.server.projects.get(project), before)
+        status, run = post("runs", **approval, constraint=target)
+        self.assertEqual(status, 202)
+        self.assertEqual(self.wait_for_design(project, run["id"])["state"], "ready")
+        self.assertEqual(post("runs", **approval, constraint=target)[1]["id"], run["id"])
+        original, saved = self.server.projects.get(project)["revisions"]
+        self.assertEqual(original, before["revisions"][0])
+        self.assertEqual(saved["parent_id"], rid)
+        self.assertEqual(saved["reviewed_change"]["constraint"], target)
+        self.assertEqual(saved["reviewed_change"]["constraint_result"], review["constraint_result"])
+        self.assertEqual(self.store.list(), [])
+
+    def test_draft_checks_the_independent_size_again_on_save(self):
+        project, rid, post, draft = self.draft_fixture()
+        text = json.dumps(draft)
+        target = dict(kind="overall", axis="X", target_mm=24.9995)
+        self.assertEqual(post(draft=text, constraint=dict(target, target_mm=20))[0], 400)
+        self.assertEqual(post(draft=json.dumps(dict(draft, constraint=target)))[0], 400)
+        self.assertEqual(post(draft=text, constraint=None)[0], 400)
+        status, review = post(draft=text, constraint=target)
+        self.assertEqual(status, 200)
+        self.assertEqual(review["constraint_result"]["actual_mm"], 25)
+        build = self.worker.build.side_effect
+
+        def shifted(*args, **kwargs):
+            report = build(*args, **kwargs)
+            # Still within 0.001 mm of the reply, but outside the maker's target.
+            report["measurements"]["bbox_mm"][0] = 25.0008
+            return report
+
+        self.worker.build.side_effect = shifted
+        status, run = post("runs", approve_draft=text, request_id="shift", constraint=target,
+                           review_token=review["review_token"])
+        self.assertEqual(status, 202)
+        failed = self.wait_for_design(project, run["id"])
+        self.assertEqual(failed["state"], "failed")
+        self.assertIn("24.9995 mm", failed["message"])
+        self.assertEqual([r["id"] for r in self.server.projects.get(project)["revisions"]], [rid])
+        self.assertEqual(self.store.list(), [])
 
     def test_draft_requires_review_then_saves_one_measured_revision(self):
         project, rid, post, draft = self.draft_fixture()

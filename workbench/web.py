@@ -1142,8 +1142,10 @@ class LocalHandler(BaseHTTPRequestHandler):
         elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/drafts/review", path):
             try:
                 body = self._json_body(max_bytes=8 * 1024)
-                if (set(body) not in ({"revision_id", "dimension"}, {"revision_id", "draft"})
-                        or any(not isinstance(value, str) for value in body.values())):
+                if (set(body) not in ({"revision_id", "dimension"}, {"revision_id", "draft"},
+                                      {"revision_id", "draft", "constraint"})
+                        or any(not isinstance(value, dict if key == "constraint" else str)
+                               for key, value in body.items())):
                     raise ValueError("Choose a dimension or paste a draft.")
                 needs_worker = "draft" in body
                 if needs_worker and not self.server.preview_slot.acquire(blocking=False):
@@ -1173,9 +1175,13 @@ class LocalHandler(BaseHTTPRequestHandler):
                     run = self.server.projects.start_run(identifier, "Local design", request["revision_id"],
                                                          request["request_id"], manual=request["manual"],
                                                          expected_head=request["expected_head"])
-                elif set(request) == {"request_id", "revision_id", "approve_draft", "review_token"}:
+                elif set(request) in ({"request_id", "revision_id", "approve_draft", "review_token"},
+                                      {"request_id", "revision_id", "approve_draft", "review_token", "constraint"}):
+                    if "constraint" in request and not isinstance(request["constraint"], dict):
+                        raise ValueError("Choose an overall size or two hole centers.")
                     run = self.server.projects.approve_draft(identifier, request["revision_id"], request["request_id"],
-                                                            request["approve_draft"], request["review_token"])
+                                                            request["approve_draft"], request["review_token"],
+                                                            request.get("constraint"))
                 elif set(request) == {"request_id", "message", "revision_id"}:
                     run = self.server.projects.start_run(identifier, request["message"], request["revision_id"], request["request_id"])
                 else:

@@ -47,6 +47,11 @@ For example, a cut outside the plate removes no material.
 Move the cut back onto the plate or use Undo.
 The last saved revision stays intact.
 
+When you rotate a complex part, Studio can show a simpler mesh.
+Look for **Simplified view** below the model.
+If the extra preview export times out, Studio uses the original mesh to draw the preview.
+This leaves the saved model, STEP file and STL mesh intact.
+
 ## Review an external draft
 
 For a known size, select Edit sketch and change the shared dimension yourself.
@@ -58,15 +63,16 @@ Formulas stay in the sketch. Studio recalculates the features that use that numb
 
 1. Open the workbench. Choose Block, select Load template, then select Build and save revision.
 2. Select Review external draft. Choose `BlockLength`.
-3. Read the prompt. It includes the dimension name, value, overall size and a reference code.
+3. Select **View prompt**. It includes the dimension name, value, overall size and a reference code.
    It omits your project name, files, conversation and credentials.
 4. Select Copy prompt. Paste it into your own client and add a request.
 
    > Change BlockLength from 20 to 25 mm along X. Keep Y at 10 mm and Z at 3 mm.
 
-5. Paste only the JSON reply into Studio. Select Check draft.
-6. Compare the current and proposed dimensions. For this block, only the length and overall X change.
-7. Select Dismiss to leave the original alone. To keep the change, select Save new revision.
+5. Choose **Overall X** and enter a target of 25 mm in Studio.
+6. Paste only the JSON reply into Studio. Select Check draft.
+7. Compare the current and proposed dimensions. For this block, only the length and overall X change.
+8. Select Dismiss to leave the original alone. To keep the change, select Save new revision.
 
 Studio accepts only `ref`, `dimension`, `value_mm` and `size_mm`.
 The last field lists the expected X, Y and Z sizes in millimeters.
@@ -79,6 +85,23 @@ If you edit the reply, check it again. If a newer revision exists, open it and c
 Closing the review before approval discards the draft.
 Studio checks the solid again on save and keeps the previous revision.
 A save never slices the part, queues a job or starts a printer.
+
+### Check a size or hole spacing
+
+**Draft dimensions only** checks the three sizes in the reply.
+To check your own requirement too, enter one target in Studio.
+The target stays out of the copied prompt. Studio never guesses it from your request.
+For **Overall X**, **Overall Y** or **Overall Z**, Studio measures the new solid.
+
+For **Hole center spacing**, choose two active circular cuts on the same plane and offset.
+The list shows the feature numbers and current sketch coordinates in millimeters.
+Studio recalculates the center distance from the new sketch dimensions.
+This checks the design. Measure the printed part to check the fit.
+
+For example, each hole center sits 8 mm from its end of a plate.
+A 104 mm plate puts the centers 88 mm apart. For an 80 mm target, the plate must span 96 mm.
+Studio blocks a difference greater than 0.001 mm. If you change the target or either hole, check the draft again.
+Studio repeats the check on save. Open **Model details** to see the target and result for that revision.
 
 ### Client access and limits
 

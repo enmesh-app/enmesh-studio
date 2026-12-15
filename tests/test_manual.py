@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from workbench.cad_worker.solidcraft import CadWorkerTimeout
+from workbench.drafts import check_constraint, hole_centers
 from workbench.manual import compile_design, inspect_features, FeatureError
 from workbench.projects import ProjectRequestConflictError, ProjectStore
 
@@ -17,6 +18,38 @@ def example():
     return {"version": 1, "name": "Test bracket", "variables": {"height": 6, "width": 44}, "features": [
         dict(base, shape="rectangle", width="width-4", height=30, operation="add"),
         dict(base, shape="circle", diameter=8, gap=0.15, operation="cut")]}
+
+
+class DraftConstraintTests(unittest.TestCase):
+    def test_spacing_uses_feature_numbers_and_resolved_coordinates(self):
+        design = example()
+        cut = design["features"][1]
+        cut.update(plane="XZ", ref="F2", x=-5, y=2, offset="height")
+        design["features"].extend([dict(cut, ref="F3", enabled=False),
+                                   dict(cut, ref="F4", revolve="X"),
+                                   dict(cut, ref="F5", operation="add"),
+                                   dict(cut, ref="F6", x="F2.x+3", y="F2.y-4", offset=6)])
+        self.assertEqual([hole["feature"] for hole in hole_centers(design)], [2, 6])
+        target = dict(kind="spacing", first=2, second=6, target_mm=5)
+        self.assertEqual(check_constraint(design, {}, target)["actual_mm"], 5)
+        for second in (True, 0, 1, 2, 3, 4, 5, 6.0, 7, "6", None):
+            with self.subTest(second=second), self.assertRaises(ValueError):
+                check_constraint(design, {}, dict(target, second=second))
+        for edit in (dict(plane="XY"), dict(offset=5), dict(x=-5, y=2)):
+            with self.subTest(edit=edit), self.assertRaises(FeatureError):
+                changed = copy.deepcopy(design)
+                changed["features"][-1].update(edit)
+                check_constraint(changed, {}, target)
+
+    def test_overall_requires_one_bounded_axis_target_and_includes_the_tolerance_limit(self):
+        target = dict(kind="overall", axis="Y", target_mm=80)
+        measured = {"bbox_mm": [30, 80.001, 6]}
+        self.assertEqual(check_constraint({}, measured, target)["actual_mm"], 80.001)
+        for edit in (dict(axis="X"), dict(axis="y"), dict(axis="XY"), dict(kind="diameter"),
+                     dict(actual_mm=80), dict(target_mm=79.999999), dict(target_mm=0),
+                     dict(target_mm=1001), dict(target_mm=True), dict(target_mm=float("nan"))):
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                check_constraint({}, measured, dict(target, **edit))
 
 
 class LocalWorker:

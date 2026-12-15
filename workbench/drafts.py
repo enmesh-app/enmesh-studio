@@ -4,9 +4,10 @@ from copy import deepcopy
 import hashlib
 import hmac
 import json
+import math
 import secrets
 
-from .dimensions import number
+from .dimensions import Dimensions, number
 from .manual import FeatureError, compile_design
 
 
@@ -15,7 +16,7 @@ _REVIEW_KEY = secrets.token_bytes(32)
 
 
 def _signature(*fields: object) -> str:
-    payload = json.dumps(fields, separators=(",", ":")).encode()
+    payload = json.dumps(fields, separators=(",", ":"), sort_keys=True).encode()
     return hmac.digest(_REVIEW_KEY, payload, "sha256").hex()
 
 
@@ -77,17 +78,67 @@ def parse_draft(revision: dict, text: str) -> tuple[dict, dict]:
                     "size_mm": _size(draft["size_mm"])}
 
 
+def _matches(actual: float, target: float) -> bool:
+    # Include the 0.001 mm boundary despite floating-point subtraction.
+    return round(abs(actual - target), 9) <= 0.001
+
+
 def check_size(expected: list[float], measurements: dict) -> list[float]:
     actual = _size(measurements.get("bbox_mm"))
-    if any(abs(a - b) > 0.001 for a, b in zip(expected, actual)):
+    if not all(_matches(a, b) for a, b in zip(expected, actual)):
         raise FeatureError("The measured size differs from the draft. Check all three dimensions.")
     return actual
 
 
-def review_token(revision: dict, text: str) -> str:
-    return _signature(revision["id"], revision["source_sha256"], text)
+def hole_centers(design: dict) -> list[dict]:
+    """Use the same dimension resolver and one-based feature numbers as the sketch."""
+    features = design["features"]
+    dimensions = Dimensions(design["variables"], features)
+    centers = []
+    for index, feature in enumerate(features, 1):
+        if (feature["enabled"] and feature["shape"] == "circle"
+                and feature["operation"] == "cut" and "revolve" not in feature):
+            center = {key: dimensions.resolve(feature[key], key) for key in ("x", "y", "offset")}
+            centers.append({"feature": index, "plane": feature["plane"], **center})
+    return centers
 
 
-def require_review(revision: dict, text: str, token: str) -> None:
-    if not isinstance(token, str) or not token.isascii() or not hmac.compare_digest(review_token(revision, text), token):
+def check_constraint(design: dict, measurements: dict, constraint: dict) -> dict:
+    """Verify a maker's independent target, never a field supplied by the draft."""
+    if not isinstance(constraint, dict):
+        raise ValueError("Choose an overall size or two hole centers.")
+    target = number(constraint.get("target_mm"), "Target", 0.000001)
+    if constraint.get("kind") == "overall" and set(constraint) == {"kind", "target_mm", "axis"}:
+        axis = constraint["axis"]
+        if axis not in ("X", "Y", "Z"):
+            raise ValueError("Select the X, Y or Z axis.")
+        actual = _size(measurements.get("bbox_mm"))["XYZ".index(axis)]
+        label = f"Overall {axis}"
+    elif constraint.get("kind") == "spacing" and set(constraint) == {"kind", "target_mm", "first", "second"}:
+        first, second = constraint["first"], constraint["second"]
+        holes = {item["feature"]: item for item in hole_centers(design)}
+        if (type(first) is not int or type(second) is not int or first == second
+                or first not in holes or second not in holes):
+            raise ValueError("Select two different active circular cuts.")
+        a, b = holes[first], holes[second]
+        if a["plane"] != b["plane"] or a["offset"] != b["offset"]:
+            raise FeatureError("Select holes on the same sketch plane and offset.")
+        actual = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+        if actual == 0:
+            raise FeatureError("Select two distinct hole centers.")
+        label = f"Holes {first} and {second} · center spacing"
+    else:
+        raise ValueError("Choose an overall size or two hole centers.")
+    if not _matches(actual, target):
+        raise FeatureError(f"{label} is {actual:.9g} mm. The target is {target:.9g} mm. Check the draft.")
+    return {"label": label, "target_mm": target, "actual_mm": round(actual, 6)}
+
+
+def review_token(revision: dict, text: str, constraint: dict | None = None) -> str:
+    return _signature(revision["id"], revision["source_sha256"], text, constraint)
+
+
+def require_review(revision: dict, text: str, token: str, constraint: dict | None = None) -> None:
+    expected = review_token(revision, text, constraint)
+    if not isinstance(token, str) or not token.isascii() or not hmac.compare_digest(expected, token):
         raise ValueError("Review this draft again before you save it.")
