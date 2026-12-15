@@ -218,6 +218,23 @@ class WebMilestoneTests(unittest.TestCase):
             time.sleep(0.01)
         self.fail("Design did not finish")
 
+    def test_draft_releases_preview_slot_before_writing_success_or_error(self):
+        _, _, post, draft = self.draft_fixture()
+        writes = []
+        send = LocalHandler._json
+
+        def observe(handler, status, value):
+            writes.append((status, handler.server.preview_slot.locked()))
+            send(handler, status, value)
+
+        with patch.object(LocalHandler, "_json", observe):
+            post(draft=json.dumps(draft))
+            post(draft="not JSON")
+        self.assertEqual(writes, [(200, False), (400, False)])
+        with self.server.preview_slot:
+            self.assertEqual(post(dimension="BlockLength")[0], 200)
+            self.assertEqual(post(draft=json.dumps(draft))[0], 409)
+
     def test_bad_drafts_never_submit_commands_or_create_runs(self):
         project, rid, post, draft = self.draft_fixture()
         store = self.server.projects

@@ -1140,25 +1140,29 @@ class LocalHandler(BaseHTTPRequestHandler):
             except PrintbuddyError as exc:
                 self._error(502, str(exc))
         elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/drafts/review", path):
-            if not self.server.preview_slot.acquire(blocking=False):
-                self._error(409, "A preview is in progress. Try again.")
-                return
             try:
                 body = self._json_body(max_bytes=8 * 1024)
                 if (set(body) not in ({"revision_id", "dimension"}, {"revision_id", "draft"})
                         or any(not isinstance(value, str) for value in body.values())):
                     raise ValueError("Choose a dimension or paste a draft.")
-                self._json(200, self.server.projects.review_draft(path.split("/")[3], **body))
+                needs_worker = "draft" in body
+                if needs_worker and not self.server.preview_slot.acquire(blocking=False):
+                    raise ProjectBusyError("A preview is in progress. Try again.")
+                try:
+                    result = self.server.projects.review_draft(path.split("/")[3], **body)
+                finally:
+                    if needs_worker:
+                        self.server.preview_slot.release()
             except FileNotFoundError:
                 self._error(404, "Revision not found.")
-            except ProjectRequestConflictError as exc:
+            except (ProjectBusyError, ProjectRequestConflictError) as exc:
                 self._error(409, str(exc))
             except (CadWorkerError, OSError):
                 self._error(422, "Check the local CAD worker and the selected revision.")
             except ValueError as exc:
                 self._error(400, str(exc))
-            finally:
-                self.server.preview_slot.release()
+            else:
+                self._json(200, result)
         elif re.fullmatch(r"/api/projects/[0-9a-f]{32}/runs", path):
             identifier = path.split("/")[3]
             try:
