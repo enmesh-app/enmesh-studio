@@ -159,8 +159,11 @@ class DesktopExchangeTests(unittest.TestCase):
 
     def test_close_frees_the_desktop_and_restart_skips_closed_request(self):
         opened = self.exchange.open("project", self.projects.parent, "maker")
-        with self.assertRaises(ProjectBusyError):
-            self.exchange.open("project", self.projects.parent, "other-maker")
+        other = self.exchange.open("project", self.projects.parent, "other-maker")
+        self.assertNotEqual(opened["id"], other["id"])
+        self.assertEqual(self.exchange.active("other-maker")["id"], other["id"])
+        with self.assertRaises(FileNotFoundError):
+            self.exchange.status(opened["id"], "other-maker")
         (self.directory / opened["id"] / "closed.json").write_text(
             json.dumps({"version": 1, "session_id": opened["id"]}))
         replacement = self.exchange.open("project", self.projects.parent, "maker")

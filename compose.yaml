@@ -1,0 +1,17 @@
+services:
+  studio:
+    image: ${STUDIO_IMAGE:-ghcr.io/enmesh-app/enmesh-studio:latest}
+    network_mode: host
+    environment:
+      STUDIO_PUBLIC_ORIGIN: ${STUDIO_PUBLIC_ORIGIN:-}
+      STUDIO_TRUSTED_PROXY: ${STUDIO_TRUSTED_PROXY:-}
+    volumes:
+      - studio-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  studio-data:

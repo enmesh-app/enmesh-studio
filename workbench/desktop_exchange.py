@@ -80,7 +80,7 @@ class DesktopExchange:
                             raise ValueError("Desktop source changed before publication")
                     except (OSError, ValueError):
                         record["state"] = "closed"
-                        record["message"] = "Desktop source was unavailable after restart"
+                        record["message"] = "CAD source was unavailable after restart"
                         _save(self._record_path(record["id"]), record)
                         continue
                     request = {"version": 1, "session_id": record["id"],
@@ -92,7 +92,7 @@ class DesktopExchange:
     def _expire(self, record):
         if record["state"] != "expired":
             record["state"] = "expired"
-            record["message"] = "Desktop edit expired"
+            record["message"] = "CAD edit expired"
             _save(self._record_path(record["id"]), record)
         with self._shared_session(record["id"]) as session:
             try:
@@ -208,14 +208,16 @@ class DesktopExchange:
                     self._close_if_finished(record)
                 if record["state"] == "closed":
                     continue
+                if record["owner"] != owner:
+                    continue
                 active = record
-                if (record["owner"] == owner and record["project_id"] == project_id
+                if (record["project_id"] == project_id
                         and parent_id in (record["parent_id"], record["current_parent_id"])
                         and record["current_head"] == head
                         and record["state"] not in ("conflict", "expired")):
                     return self._public(record)
             if active:
-                raise ProjectBusyError("Close the current desktop edit before opening another")
+                raise ProjectBusyError("Close your current edit before opening another")
             identifier = uuid.uuid4().hex
             root = os.open(self.shared, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
@@ -326,7 +328,7 @@ class DesktopExchange:
                             self._reported_errors.add(path.stem)
                         if record and record["state"] != "error":
                             record["state"] = "error"
-                            record["message"] = "Desktop exchange could not process this edit"
+                            record["message"] = "CAD exchange could not process this edit"
                             try:
                                 _save(self._record_path(path.stem), record)
                             except OSError:
@@ -349,7 +351,7 @@ class DesktopExchange:
         if payload != {"version": 1, "session_id": record["id"]}:
             raise ValueError("Invalid desktop close marker")
         record["state"] = "closed"
-        record["message"] = "Desktop edit closed"
+        record["message"] = "CAD edit closed"
         _save(self._record_path(record["id"]), record)
         with self._shared_session(record["id"]) as session:
             try:
@@ -412,7 +414,7 @@ class DesktopExchange:
                     response = {"status": "conflict", "revision_id": None, "message": str(error)}
                 except (OSError, ValueError, RuntimeError) as error:
                     response = {"status": "error", "revision_id": None,
-                                "message": str(error)[:240] or "Desktop save failed validation"}
+                                "message": str(error)[:240] or "CAD save failed validation"}
                 else:
                     response = {"status": "saved", "revision_id": revision["id"],
                                 "message": "Saved in Enmesh as a new revision"}

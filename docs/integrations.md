@@ -1,13 +1,14 @@
-# Desktop Editing and Integrations
+# CAD File Exchange and Integrations
 
-Enmesh Studio supports local `.sc` desktop exchange sessions and integrates with Enmesh Hub, Manyfold, and Printbuddy over open HTTP APIs.
+Enmesh Studio exchanges `.sc` files through the browser and connects to Enmesh Hub, Manyfold, and Printbuddy over HTTP APIs.
 
-## Edit a Revision on Desktop
+## Edit a Revision in an External CAD Tool
 
-For maker instructions, see [desktop editing](../desktop/README.md).
-The local launcher manages its own exchange in the private data directory.
-For a shared deployment, isolate each desktop and its exchange directory.
-A shared desktop needs one enrolled maker and OIDC authentication.
+For maker instructions, see [CAD file exchange](../desktop/README.md). Studio downloads a working copy and accepts an edited `.sc` file as a new revision. This works without a local helper.
+
+## Optional External CAD Exchange
+
+An operator can also connect an external CAD tool through a shared exchange directory and an HTTPS URL. Isolate each external tool and its exchange directory. A shared tool needs one enrolled maker and OIDC authentication.
 
 | Environment Variable | Where to Set | Value |
 | :--- | :--- | :--- |

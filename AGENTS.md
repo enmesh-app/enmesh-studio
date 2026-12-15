@@ -20,7 +20,9 @@ enmesh-studio/
 │   ├── profile_store.py    # Printer slicing profiles and settings snapshots
 │   ├── projects.py         # Project, revision, and design state persistence
 │   └── web.py              # HTTP API and static UI server
-├── desktop/                # SolidCraft desktop companion documentation
+├── desktop/                # Browser CAD file exchange and migration guide
+├── Dockerfile              # Browser workbench image, without CAD or slicer binaries
+├── compose.yaml            # Linux loopback quick start
 ├── tests/                  # Python unittest suite and optional Playwright UI check
 └── docs/                   # Design docs, CAD worker spec, style guide, release process
 ```
@@ -33,11 +35,12 @@ enmesh-studio/
    - Check `body_count == 1`, `closed == true`, and `volume_mm3 > 0` before saving any revision.
 2. External binaries and licenses:
    - Never bundle, commit, or distribute `solidcraft-cli` binaries, OrcaSlicer binaries, or stock preset files.
+   - Ship Studio as a browser service in a container. Keep external CAD and slicer tools on operator mounts. Do not restore desktop launcher packaging.
    - Keep the upstream MIT copyright notice in [LICENSE](LICENSE). If you add external material, update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 3. Authentication and filesystem safety:
    - Enforce `maker` vs `viewer` role checks on every mutating route. Never let a viewer trigger slicing, modeling, desktop edits, or uploads.
    - If `--trusted-proxy` does not match the peer IP address, ignore forwarded proxy headers.
-   - Keep `dir_fd` and `O_NOFOLLOW` symlink safety in `workbench/desktop_exchange.py` and store secret files outside the repository.
+   - Keep `dir_fd` and `O_NOFOLLOW` symlink safety in the optional `workbench/desktop_exchange.py` path and store secret files outside the repository.
 4. Byte-matched handoffs and idempotency:
    - Keep `SHA-256` readback matching and `reconcile_only` retry behavior intact in `workbench/printbuddy.py` so timeouts never produce duplicate uploads.
 5. Physical printer honesty:

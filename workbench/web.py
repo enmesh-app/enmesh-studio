@@ -251,7 +251,7 @@ class JobStore:
                 raise ValueError("Unknown profile")
             engine = self.profiles[profile_id].get("engine", "orca")
             if not {"orca": self.orca, "prusa": self.prusa}.get(engine):
-                raise ValueError("This local slicer is unavailable. Choose another profile or use file exchange.")
+                raise ValueError("This server slicer is unavailable. Choose another profile or use file exchange.")
             path = self.data_dir / identifier
             path.mkdir(mode=0o700)
             source = path / source_filename
@@ -445,21 +445,19 @@ class LocalServer(ThreadingHTTPServer):
         store.printbuddy_origin = self.printbuddy.origin if self.printbuddy else None
         store.printbuddy_public_origin = self.printbuddy.public_origin if self.printbuddy else None
         desktop_dir = os.environ.get("ENMESH_DESKTOP_EXCHANGE")
-        self.desktop_url = os.environ.get("ENMESH_DESKTOP_URL")
+        self.desktop_url = os.environ.get("ENMESH_DESKTOP_URL") or "local"
         self.desktop_subject = os.environ.get("ENMESH_DESKTOP_SUBJECT")
-        if desktop_dir or self.desktop_url or self.desktop_subject:
-            parsed = urlsplit(self.desktop_url or "")
-            if (not desktop_dir or not Path(desktop_dir).is_absolute() or parsed.scheme != "https"
-                    or not parsed.hostname or parsed.username is not None or parsed.path not in ("", "/")
+        if desktop_dir and not Path(desktop_dir).is_absolute():
+            raise ValueError("The edit exchange directory must be absolute.")
+        if self.desktop_url != "local":
+            parsed = urlsplit(self.desktop_url)
+            if (not desktop_dir or parsed.scheme != "https" or not parsed.hostname
+                    or parsed.username is not None or parsed.path not in ("", "/")
                     or parsed.query or parsed.fragment or any(c.isspace() or c == chr(92) for c in self.desktop_url)):
-                raise ValueError("Desktop editing requires an absolute exchange directory and HTTPS desktop origin.")
+                raise ValueError("An external CAD editor needs an absolute exchange directory and HTTPS origin.")
             if public_origin and not (self.auth and self.desktop_subject):
-                raise ValueError("A shared deployment must enroll one OIDC subject for its desktop.")
-        if local_edit:
-            if public_origin or self.auth or desktop_dir:
-                raise ValueError("Use the local desktop helper only on a private loopback install.")
-            desktop_dir = store.data_dir / "desktop-exchange"
-            self.desktop_url = "local"
+                raise ValueError("A shared external CAD exchange must enroll one OIDC subject.")
+        desktop_dir = desktop_dir or store.data_dir / "desktop-exchange"
         super().__init__(address, LocalHandler)
         self.store = store
         self.preview_slot = threading.Lock()
@@ -537,7 +535,7 @@ class LocalHandler(BaseHTTPRequestHandler):
             return "local"
         cookie = cookie_value(self.headers.get("Cookie", ""), SESSION_COOKIE)
         subject = self.server.auth.subject(cookie)
-        if subject and subject == self.server.desktop_subject:
+        if subject and (self.server.desktop_url == "local" or subject == self.server.desktop_subject):
             return subject
         return None
 
@@ -624,18 +622,18 @@ class LocalHandler(BaseHTTPRequestHandler):
         elif path == "/api/desktop-sessions/active":
             owner = self._desktop_owner()
             if owner is None:
-                self._error(403, "Desktop editing is unavailable for this account")
+                self._error(403, "CAD editing is unavailable for this account")
                 return
             self._json(200, {"edit": self.server.desktop.active(owner)})
         elif re.fullmatch(r"/api/desktop-sessions/[0-9a-f]{32}", path):
             owner = self._desktop_owner()
             if owner is None:
-                self._error(403, "Desktop editing is unavailable for this account")
+                self._error(403, "CAD editing is unavailable for this account")
                 return
             try:
                 self._json(200, self.server.desktop.status(path.rsplit("/", 1)[1], owner))
             except FileNotFoundError:
-                self._error(404, "Desktop edit session not found")
+                self._error(404, "CAD edit session not found")
         elif path == "/api/profiles":
             self._json(200, [{"id": p["id"], "name": p["name"]}
                              for p in self.server.store.profile_settings.list()["profiles"]])
@@ -981,7 +979,7 @@ class LocalHandler(BaseHTTPRequestHandler):
         if action:
             owner = self._desktop_owner()
             if owner is None:
-                self._error(403, "Desktop editing is unavailable for this account")
+                self._error(403, "CAD editing is unavailable for this account")
                 return
             identifier, operation = action.groups()
             try:
@@ -999,7 +997,7 @@ class LocalHandler(BaseHTTPRequestHandler):
                     result = self.server.desktop.submit(identifier, owner, self.headers.get("X-Parent", ""), content)
                 self._json(200, result)
             except FileNotFoundError:
-                self._error(404, "Desktop edit session not found")
+                self._error(404, "CAD edit session not found")
             except ProjectBusyError as exc:
                 self._error(409, str(exc))
             except ValueError as exc:
@@ -1010,7 +1008,7 @@ class LocalHandler(BaseHTTPRequestHandler):
         if re.fullmatch(r"/api/projects/[0-9a-f]{32}/revisions/[0-9a-f]{32}/desktop", path):
             owner = self._desktop_owner()
             if owner is None:
-                self._error(403, "Desktop editing is unavailable for this account")
+                self._error(403, "CAD editing is unavailable for this account")
                 return
             try:
                 if self._json_body():
@@ -1022,7 +1020,7 @@ class LocalHandler(BaseHTTPRequestHandler):
             except (ProjectBusyError, ProjectRequestConflictError) as exc:
                 self._error(409, str(exc))
             except (OSError, ProjectUnavailableError):
-                self._error(503, "Desktop editing is unavailable")
+                self._error(503, "CAD editing is unavailable")
             except ValueError as exc:
                 self._error(400, str(exc))
             return
@@ -1252,7 +1250,7 @@ class LocalHandler(BaseHTTPRequestHandler):
             except FeatureError as exc:
                 response = {"error": str(exc)}
             except (CadWorkerError, OSError, ValueError):
-                response = {"error": "SolidCraft could not build this draft. Review the profiles and the local CAD setup."}
+                response = {"error": "SolidCraft could not build this draft. Review the profiles and the server CAD setup."}
             finally:
                 self.server.preview_slot.release()
             self._json(200, response)

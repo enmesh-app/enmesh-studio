@@ -1,0 +1,11 @@
+.git
+.github
+__pycache__
+*.pyc
+.env*
+build/
+dist/
+packaging/
+desktop/
+tests/
+docs/

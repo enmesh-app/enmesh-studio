@@ -2,7 +2,7 @@
 
 <div align="center">
 
-[Download](https://github.com/enmesh-app/enmesh-studio/releases) · [Quick start](#quick-start) · [Guide](docs/design-workspace.md) · [Agents](#for-agents-and-contributors)
+[Container setup](docs/configuration.md#container-quick-start) · [Quick start](#quick-start) · [Guide](docs/design-workspace.md) · [Agents](#for-agents-and-contributors)
 
 </div>
 
@@ -12,14 +12,16 @@ You can design and slice parts without Hub, AI, or a printer connection.
 
 ## Quick start
 
-1. [Download Studio](https://github.com/enmesh-app/enmesh-studio/releases) for Apple silicon or Linux x86-64.
-2. Extract the archive into a private folder.
-3. Install [SolidCraft CLI](docs/cad-worker.md#how-local-resolution-works) separately to build and export parts.
-4. Open `Enmesh-Studio` and keep the launcher open.
-5. In your browser, open Printer profiles to see which tools Studio found.
+On a Linux host with Docker Compose, copy [compose.yaml](compose.yaml) and run:
 
-The launcher keeps projects in `~/.enmesh-studio`.
-For a shared server or a source installation, follow the [operator guide](docs/configuration.md).
+```sh
+docker compose up -d
+```
+
+If the image is unavailable, [build it from source](docs/configuration.md#container-quick-start).
+Open `http://127.0.0.1:8765/` on that host. Studio saves projects in the `studio-data` volume.
+The image includes the web workbench and sign-in support. For builds, install [SolidCraft CLI](docs/cad-worker.md#how-local-resolution-works) on the host and mount it read-only. Slicers are optional and also stay outside the image.
+See the [operator guide](docs/configuration.md#container-quick-start) for tool mounts, remote access, backups, and migration from the old launcher.
 
 ## Make a mounting plate
 
@@ -37,7 +39,7 @@ The plate and both holes share one thickness. As you change it, the holes still 
 | Start with | Next step |
 | --- | --- |
 | A sketch | [Edit the solid](docs/design-workspace.md#model-a-part-interactively) and link dimensions across features. |
-| A SolidCraft or STEP file | [Adapt the part](docs/design-workspace.md#adapt-an-existing-part) or [return a desktop edit](desktop/README.md) as a new revision. |
+| A SolidCraft or STEP file | [Adapt the part](docs/design-workspace.md#adapt-an-existing-part) or [return a CAD edit](desktop/README.md) as a new revision. |
 | An assembly | [Inspect the bodies](docs/design.md#slice-an-assembly) and export one or the whole plate. |
 | A description | [Configure a provider](docs/configuration.md#conversational-cad-assistant) for the optional [CAD assistant](docs/conversational-cad.md). |
 
