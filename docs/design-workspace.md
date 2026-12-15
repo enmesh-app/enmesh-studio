@@ -46,6 +46,26 @@ The sketch keeps its formulas. You can now replace a formula or add a feature.
 Studio stops applying the template checks. The ordinary solid checks still apply.
 Use **Undo** to return to the linked template.
 
+## Match measurements
+
+You can type directly into the template fields. If you have a note with several sizes, an assistant can suggest which field fits each size.
+
+1. Load a window plate, stepped flange or cable tray. Select **Match measurements**.
+2. Give each size in millimeters. For a tray, try “Floor 3 mm, outside depth 64 mm, wall 4 mm, outside width 102 mm.”
+3. Choose how to share the note. **Ask assistant** sends it and the template fields to the [configured provider](configuration.md#conversational-cad-assistant). The provider can charge for this request.
+   To use your own app instead, expand **Use another app**. Select **Copy prompt**, paste it into the app, then paste the JSON reply into Studio. Select **Check reply**.
+4. Check each match, the proposed inputs and the outside size. A model can choose the wrong field and still produce a valid solid.
+5. Select **Apply to sketch** and inspect the solid. **Undo** reverses the whole edit. To keep the changes, choose **Build and save revision**.
+
+The assistant picks field names. Studio uses the numbers you typed and calculates the spacing.
+With a 9 mm edge margin, a tray 102 mm wide has 84 mm between post centers.
+Your current sketch and its other values stay in Studio.
+
+Use up to 12 measurements per note. Give one value per field, from 0.01 mm to 1000 mm.
+If a size conflicts with another, correct the note or enter the sizes directly.
+If an app adds formatting, copy just the JSON object between the braces. Remove code fences and surrounding text.
+After you edit the note, copy a fresh prompt. Studio checks that the reply matches it.
+
 ## Model a part interactively
 
 Select Both to see the sketch and the solid together.

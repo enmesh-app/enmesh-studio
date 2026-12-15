@@ -28,6 +28,7 @@ from .enmesh_hub import EnmeshHub, EnmeshHubError, EnmeshHubRejected
 from .manyfold import Manyfold, ManyfoldError
 from .manual import FeatureError, build_manual
 from .mechanical import TEMPLATES
+from .suggestions import suggest
 from .readiness import preflight, reviewed_slice
 from .pipeline import MAX_REVIEW_BYTES, PipelineError, export_stl, inspect_gcode, run_job
 from .slicers import ENGINES, EXTERNAL, settings_keys, validate_prusa
@@ -462,6 +463,7 @@ class LocalServer(ThreadingHTTPServer):
         super().__init__(address, LocalHandler)
         self.store = store
         self.preview_slot = threading.Lock()
+        self.suggestion_slot = threading.Lock()
         self.review_slot = threading.Lock()
         self.projects = ProjectStore(store.data_dir, store.solidcraft)
         self.desktop = DesktopExchange(self.projects, Path(desktop_dir)) if desktop_dir else None
@@ -605,7 +607,8 @@ class LocalHandler(BaseHTTPRequestHandler):
         if path == "/":
             html = STATIC_HTML.read_text(encoding="utf-8").replace("__APP_NAME__", APP_NAME)
             self._response(200, html.encode(), "text/html; charset=utf-8")
-        elif path in ("/manual.js", "/draft.js", "/readiness.js", "/solid-view.js", "/manual.css", "/hardware.json"):
+        elif path in ("/manual.js", "/draft.js", "/suggestions.js", "/readiness.js", "/solid-view.js",
+                      "/manual.css", "/hardware.json"):
             content_type = {".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
             asset = STATIC_HTML.with_name(path[1:])
             self._response(200, asset.read_bytes(), content_type[asset.suffix] + "; charset=utf-8")
@@ -1262,6 +1265,24 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._error(422, "Reopen the saved part or prepare a new slice.")
             except ValueError as exc:
                 self._error(400, str(exc))
+        elif path == "/api/manual/suggestions":
+            try:
+                body = self._json_body(max_bytes=12 * 1024)
+                remote = body.get("mode") == "ask"
+                if remote and not self.server.suggestion_slot.acquire(blocking=False):
+                    self._error(409, "A suggestion is in progress. Try again shortly.")
+                    return
+                try:
+                    result = suggest(body)
+                finally:
+                    if remote:
+                        self.server.suggestion_slot.release()
+            except ValueError as exc:
+                self._error(400, str(exc))
+            except AdviserError as exc:
+                self._error(502, str(exc))
+            else:
+                self._json(200, result)
         elif path == "/api/manual/preview":
             try:
                 design = self._json_body()

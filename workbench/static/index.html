@@ -436,7 +436,42 @@
     </div>
   </main>
 </div>
-<dialog id="draftDialog" aria-labelledby="draftTitle">
+<dialog id="suggestDialog" class="review-dialog" aria-labelledby="suggestTitle">
+  <header><h2 id="suggestTitle">Match measurements</h2><span id="suggestTemplate"></span></header>
+  <div id="suggestForm">
+    <label for="suggestNote">What should change?</label>
+    <p>Write mm after each size. Include only details you want to share with the assistant.</p>
+    <textarea id="suggestNote" rows="3" maxlength="500" autofocus></textarea>
+    <div id="suggestProvider" hidden>
+      <p id="suggestNotice"></p>
+      <button id="suggestAsk">Ask assistant</button>
+    </div>
+    <details id="suggestExternal">
+      <summary>Use another app</summary>
+      <p>Copy the note and template fields to your assistant. Paste its JSON reply here. Remove any code fences.</p>
+      <button id="suggestCopy">Copy prompt</button>
+      <textarea id="suggestPrompt" aria-label="Template prompt" readonly rows="4" hidden></textarea>
+      <label for="suggestReply">Assistant reply</label>
+      <textarea id="suggestReply" rows="3" maxlength="2048" spellcheck="false"></textarea>
+      <button id="suggestCheck">Check reply</button>
+    </details>
+    <section id="suggestResult" hidden>
+      <h3>Review measurements · mm</h3>
+      <p id="suggestMatches"></p>
+      <table>
+        <thead><tr><th>Input</th><th>Current</th><th>Proposed</th></tr></thead>
+        <tbody id="suggestRows"></tbody>
+      </table>
+      <p id="suggestSize"></p>
+    </section>
+    <p id="suggestStatus" role="status"></p>
+  </div>
+  <footer>
+    <button id="suggestCancel">Cancel</button>
+    <button id="suggestApply" disabled>Apply to sketch</button>
+  </footer>
+</dialog>
+<dialog id="draftDialog" class="review-dialog" aria-labelledby="draftTitle">
   <header><h2 id="draftTitle">Review external draft</h2><span id="draftSource"></span></header>
   <div id="draftForm">
     <label for="draftDimension">1. Choose one dimension</label>
@@ -570,6 +605,7 @@
       <h3 id="cadPatternName"></h3>
       <div class="cad-envelope">Outside size · mm<output id="cadEnvelope"></output></div>
       <p id="cadPatternHint"></p>
+      <button id="cadSuggest">Match measurements…</button>
       <div id="cadInputs"></div>
       <p id="cadProblem" role="status"></p>
       <button id="cadCustomize">Customize sketch</button>
@@ -633,6 +669,7 @@
 </dialog>
 <script src="/readiness.js"></script>
 <script src="/solid-view.js"></script>
+<script src="/suggestions.js"></script>
 <script src="/manual.js"></script>
 <script src="/draft.js"></script>
 <script>
@@ -824,6 +861,7 @@
   let currentProject = null;
   let selectedRevision = null;
   let assistantConfigured = false;
+  let templateProvider;
   let selectedJob = null;
   let refreshTimer = null;
   let activeSource = null;
@@ -1901,6 +1939,8 @@
   async function refreshAssistant() {
     const assistant = await request('/api/assistant');
     assistantConfigured = Boolean(assistant.configured);
+    templateProvider = assistantConfigured && assistant.provider && assistant.model
+      ? {provider:assistant.provider, model:assistant.model} : null;
     document.getElementById('assistantState').textContent = assistantConfigured ? `Ready · ${assistant.model || 'assistant'}` : (assistant.message || 'Assistant setup required');
     sendButton.disabled = watchingRun || !canMake || !assistantConfigured;
   }
@@ -2361,7 +2401,7 @@
       if (epoch === sourceEpoch) setWorking(false);
     }
   }
-  const editor = createManualEditor(svgElement, saveSketch);
+  const editor = createManualEditor(svgElement, saveSketch, createTemplateSuggestions(request, () => templateProvider));
   const reviewDraft = createDraftReview(request, (projectId, approval) => {
     if (projectId !== currentProject?.id || approval.revision_id !== selectedRevision?.id) {
       throw new Error('The active revision changed. Reopen the design.');

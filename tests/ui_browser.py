@@ -14,6 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 PAGE = Path(__file__).resolve().parents[1] / 'workbench/static/index.html'
 sys.path.insert(0, str(PAGE.parents[2]))
 from workbench.mechanical import TEMPLATES
+from workbench.suggestions import suggest
 plate = {'length_mm': 80, 'width_mm': 20, 'thickness_mm': 3, 'hole_count': 0,
          'hole_diameter_mm': 0, 'hole_spacing_mm': 0, 'centers_mm': []}
 cup = {'shape': 'cup', 'outer_diameter_mm': 36, 'height_mm': 24,
@@ -572,6 +573,38 @@ with sync_playwright() as playwright:
     narrow.locator('#cadApply').click()
     inputs = narrow.locator('#cadInputs')
     expect(narrow.locator('#cadEnvelope')).to_have_text('80 × 44 × 6')
+
+    def suggest_external(route):
+        data = route.request.post_data_json
+        assert data["mode"] in ("prompt", "review")
+        route.fulfill(json=suggest(data))
+
+    narrow.route('**/api/manual/suggestions', suggest_external)
+    narrow.locator('#cadSuggest').click()
+    expect(narrow.locator('#suggestAsk')).to_be_hidden()
+    for note, fields, valid in (('Hole 9 mm', ['Hole'], False),
+                                ('Outside width 96 mm, margin 8 mm', ['OutsideX', 'Margin'], True)):
+        narrow.locator('#suggestNote').fill(note)
+        expect(narrow.locator('#suggestApply')).to_be_disabled()
+        narrow.locator('#suggestCopy').click()
+        expect(narrow.locator('#suggestPrompt')).to_be_visible()
+        prompt = narrow.locator('#suggestPrompt').input_value()
+        answer = json.loads(prompt.rsplit('other fields: ', 1)[1])
+        narrow.locator('#suggestReply').fill(json.dumps(dict(answer, fields=fields)))
+        narrow.locator('#suggestCheck').click()
+        expect(narrow.locator('#suggestResult')).to_be_visible()
+        if not valid:
+            expect(narrow.locator('#suggestStatus')).to_contain_text('seat wider')
+            expect(narrow.locator('#suggestApply')).to_be_disabled()
+            narrow.locator('#suggestExternal summary').click()
+    expect(narrow.locator('#suggestSize')).to_contain_text('96 × 44 × 6')
+    expect(narrow.locator('#suggestRows')).to_contain_text('Spacing X')
+    assert narrow.locator('#suggestDialog').evaluate('el => el.scrollWidth <= el.clientWidth')
+    expect(inputs.get_by_label('Spacing X')).to_have_value('64')
+    narrow.locator('#suggestApply').click()
+    expect(inputs.get_by_label('Spacing X')).to_have_value('80')
+    narrow.locator('#cadUndo').click()
+    expect(inputs.get_by_label('Spacing X')).to_have_value('64')
     inputs.get_by_label('Spacing X').fill('80')
     expect(narrow.locator('#cadEnvelope')).to_have_text('96 × 44 × 6')
     inputs.get_by_label('Edge margin').fill('3')
@@ -606,6 +639,34 @@ with sync_playwright() as playwright:
     assert narrow.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth')
     assert narrow.locator('#workspaceSettings').evaluate('(el) => el.scrollWidth <= el.clientWidth')
     narrow.get_by_role('button', name='Close settings').click()
+
+    # A reply for an older note must never enable Apply, even if the dialog stays open.
+    pending = []
+    narrow.route('**/api/assistant', lambda route: route.fulfill(
+        json={'configured': True, 'provider': 'ollama', 'model': 'fixture'}))
+    narrow.route('**/api/manual/suggestions', lambda route: pending.append(route))
+    narrow.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+    expect(narrow.locator('#assistantState')).to_contain_text('fixture')
+    narrow.locator('#manualTab').click()
+    narrow.locator('#openManual').click()
+    narrow.locator('#cadTemplate').select_option('window-v1')
+    narrow.locator('#cadApply').click()
+    narrow.locator('#cadSuggest').click()
+    expect(narrow.locator('#suggestNotice')).to_contain_text('ollama · fixture')
+    narrow.locator('#suggestNote').fill('Hole spacing X 80 mm')
+    assert not pending
+    with narrow.expect_request('**/api/manual/suggestions'):
+        narrow.locator('#suggestAsk').click()
+    expect(narrow.locator('#suggestAsk')).to_be_disabled()
+    narrow.locator('#suggestNote').fill('Hole spacing X 90 mm')
+    body = pending[0].request.post_data_json
+    assert (body['mode'], body['provider'], body['model']) == ('ask', 'ollama', 'fixture')
+    pending[0].fulfill(json={'fields': ['SpacingX'], 'values_mm': [80], 'size_mm': [96, 44, 6],
+                             'inputs': dict(body['inputs'], SpacingX=80)})
+    expect(narrow.locator('#suggestAsk')).to_be_enabled()
+    expect(narrow.locator('#suggestApply')).to_be_disabled()
+    expect(narrow.locator('#suggestResult')).to_be_hidden()
+    expect(inputs.get_by_label('Spacing X')).to_have_value('64')
     assert not failures, failures
     narrow.close()
     projects['block'] = {'id': 'block', 'messages': [], 'revisions': [{

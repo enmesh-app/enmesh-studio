@@ -9,6 +9,7 @@ import secrets
 
 from .dimensions import Dimensions, number
 from .manual import FeatureError, compile_design
+from .providers import parse_object
 
 
 # A restart invalidates pending reviews without a draft database or cleanup job.
@@ -18,13 +19,6 @@ _REVIEW_KEY = secrets.token_bytes(32)
 def _signature(*fields: object) -> str:
     payload = json.dumps(fields, separators=(",", ":"), sort_keys=True).encode()
     return hmac.digest(_REVIEW_KEY, payload, "sha256").hex()
-
-
-def _unique(pairs: list) -> dict:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("Duplicate field")
-    return result
 
 
 def _size(values: object) -> list[float]:
@@ -58,10 +52,10 @@ def parse_draft(revision: dict, text: str) -> tuple[dict, dict]:
     if not isinstance(text, str) or not 1 <= len(text) <= 1024:
         raise ValueError("Paste one JSON draft of up to 1024 characters.")
     try:
-        draft = json.loads(text, object_pairs_hook=_unique)
+        draft = parse_object(text)
     except (ValueError, RecursionError) as exc:
         raise ValueError("Paste the JSON object without code fences or repeated fields.") from exc
-    if not isinstance(draft, dict) or set(draft) != {"ref", "dimension", "value_mm", "size_mm"}:
+    if set(draft) != {"ref", "dimension", "value_mm", "size_mm"}:
         raise ValueError("Use only ref, dimension, value_mm and size_mm.")
     name = draft["dimension"]
     original = _dimension(revision, name)

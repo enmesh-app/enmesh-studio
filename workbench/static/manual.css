@@ -1,23 +1,23 @@
 #manualCard { grid-area:2/2; padding:16px 22px; border-left:1px solid #d5dde8; }
 #manualHint { line-height:1.55; font-size:15px; }
-#draftDialog {
+.review-dialog {
   color-scheme:dark; color:#edf0f5; background:#14171f; border:1px solid #384451;
   border-radius:14px; width:min(560px,94vw); max-height:92dvh; padding:0; font-size:14px;
   box-shadow:0 24px 90px #0009; overflow-wrap:anywhere;
 }
-#draftDialog::backdrop { background:#050b17ae; }
-#draftDialog header, #draftDialog footer {
+.review-dialog::backdrop { background:#050b17ae; }
+.review-dialog header, .review-dialog footer {
   display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
   background:#1a222d; padding:14px 20px;
 }
-#draftDialog h2 { margin:0; color:#bae6fd; font-size:18px; }
-#draftSource, #draftDialog p { color:#bac9d8; line-height:1.5; }
-#draftDialog label { display:block; margin:16px 0 8px; font-weight:600; color:#edf0f5; }
+.review-dialog h2 { margin:0; color:#bae6fd; font-size:18px; }
+#draftSource, .review-dialog p { color:#bac9d8; line-height:1.5; }
+.review-dialog label { display:block; margin:16px 0 8px; font-weight:600; color:#edf0f5; }
 #draftForm, #draftResult, #draftStatus { margin:12px 20px; }
-#draftDialog button, #draftDialog select, #draftDialog textarea, #draftDialog input {
+.review-dialog button, .review-dialog select, .review-dialog textarea, .review-dialog input {
   padding:9px 12px; border:1px solid #425467; border-radius:7px; background:#202d3d; color:#edf0f5;
 }
-#draftDialog select, #draftDialog textarea, #draftDialog input { display:block; width:100%; background:#0e1219; }
+.review-dialog select, .review-dialog textarea, .review-dialog input { display:block; width:100%; background:#0e1219; }
 #draftCopy { float:right; }
 #draftShare summary { width:fit-content; cursor:pointer; color:#7dd3fc; padding:10px 0; }
 #draftShare textarea { margin-top:8px; }
@@ -28,15 +28,27 @@
 #draftRequirement select, #draftRequirement input { margin-top:5px; min-height:40px; font-size:14px; }
 #draftRequirement #draftTargetLabel { flex:0 1 108px; }
 #draftRequirement #draftHint { font-size:13px; margin:6px 0 0; }
-#draftDialog #draftVerified.matched { border-left:3px solid #5eead4; padding-left:10px; color:#99f6e4; }
-#draftDialog textarea { font:13px/1.5 ui-monospace,monospace; margin-bottom:8px; }
-#draftDialog button:enabled:hover, #draftDialog :focus-visible { outline:2px solid #38bdf8; }
-#draftDialog #draftSave:enabled { background:#38bdf8; color:#0e1014; font-weight:600; }
-#draftDialog table { width:100%; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
-#draftDialog th, #draftDialog td { padding:8px 4px; border-bottom:1px solid #334050; text-align:right; }
-#draftDialog tr > :first-child { text-align:left; }
-#draftDialog .changed { color:#7dd3fc; background:#132937; font-weight:600; }
-#draftDialog #draftStatus { color:#fcd596; scroll-margin-bottom:12px; }
+.review-dialog #draftVerified.matched { border-left:3px solid #5eead4; padding-left:10px; color:#99f6e4; }
+.review-dialog textarea { font:13px/1.5 ui-monospace,monospace; margin-bottom:8px; }
+.review-dialog button:enabled:hover, .review-dialog :focus-visible { outline:2px solid #38bdf8; }
+.review-dialog :is(#draftSave,#suggestApply):enabled { background:#38bdf8; color:#0e1014; font-weight:600; }
+.review-dialog table { width:100%; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
+.review-dialog th, .review-dialog td { padding:8px 4px; border-bottom:1px solid #334050; text-align:right; }
+.review-dialog tr > :first-child { text-align:left; }
+.review-dialog .changed { color:#7dd3fc; background:#132937; font-weight:600; }
+.review-dialog :is(#draftStatus,#suggestStatus) { color:#fcd596; scroll-margin-bottom:12px; }
+.review-dialog [hidden] { display:none; }
+#cad #cadSuggest { width:100%; margin:0 0 14px; border-color:#426781; color:#bae6fd; }
+#suggestForm { margin:14px 20px; }
+#suggestTemplate { color:#bac9d8; }
+#suggestExternal summary { color:#7dd3fc; padding:14px 0 4px; cursor:pointer; }
+#suggestForm #suggestNote { font:inherit; line-height:1.5; }
+#suggestPrompt { margin-top:8px; }
+#suggestResult { border-top:1px solid #384451; margin-top:14px; padding-top:14px; }
+#suggestResult h3 { color:#bae6fd; font-size:15px; }
+#suggestResult #suggestSize, #suggestForm #suggestStatus.valid { color:#99f6e4; }
+#suggestForm #suggestStatus:empty { margin:0; }
+#suggestDialog footer { position:sticky; bottom:0; }
 .design-grid > .source-tabs { flex-wrap:wrap; }
 #cad {
   color-scheme:dark; color:#edf0f5; background:#14171f; padding:0; border:1px solid #384451;

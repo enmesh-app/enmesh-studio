@@ -106,7 +106,7 @@ def _part(provider: str, item: str | bytes) -> dict:
 
 
 def _anthropic_schema(schema: Any) -> Any:
-    # Claude cannot enforce fixed array lengths. Studio still checks all three coordinates locally.
+    # Claude cannot enforce fixed array lengths. Studio checks them locally.
     if isinstance(schema, list):
         return [_anthropic_schema(item) for item in schema]
     if isinstance(schema, dict):
@@ -143,6 +143,10 @@ def _build_request(p: Provider, instructions: str, content: list[str | bytes],
             body = {"model": p.model, "max_tokens": limit,
                     "messages": [{"role": "system", "content": instructions}, user],
                     "response_format": {"type": "json_schema", "json_schema": fmt}}
+            if name == "template_fields" and p.name in ("openai-compatible", "ollama"):
+                body["temperature"] = 0
+                if p.name == "openai-compatible" and os.environ.get("OPENAI_COMPATIBLE_DISABLE_THINKING") == "1":
+                    body["chat_template_kwargs"] = {"enable_thinking": False}
     return request.Request(p.url, data=json.dumps(body, allow_nan=False).encode(), headers=headers)
 
 
@@ -190,6 +194,20 @@ class _ProviderProxy(request.ProxyHandler):
 _opener = request.build_opener(_NoRedirect, _ProviderProxy)
 
 
+def parse_object(text: str) -> dict:
+    """Never let a repeated field replace a previous suggestion silently."""
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate field")
+        return result
+
+    result = json.loads(text, object_pairs_hook=unique)
+    if not isinstance(result, dict):
+        raise ValueError("Expected a JSON object")
+    return result
+
+
 def provider_json(instructions: str, content: list[str | bytes], *, name: str, schema: dict,
                   limit: int, timeout: float, stage: str) -> dict:
     """Return a JSON object for the adviser's local, stage-specific validation."""
@@ -204,8 +222,8 @@ def provider_json(instructions: str, content: list[str | bytes], *, name: str, s
         data = json.loads(raw)
         if not isinstance(data, dict) or data.get("error"):
             raise ValueError
-        result = json.loads(_response_text(provider.name, data, stage))
-        if not isinstance(result, dict) or set(result) != set(schema["required"]):
+        result = parse_object(_response_text(provider.name, data, stage))
+        if set(result) != set(schema["required"]):
             raise ValueError
         return result
     except error.HTTPError as exc:
