@@ -222,7 +222,7 @@ Measure the fit on your printer.
 2. Choose a revision from the list below the model.
 3. Select Edit sketch to revise a manual design.
 4. Save a new revision and review the solid.
-5. Download the SolidCraft document, STEP file or STL mesh.
+5. Open **Download** below the preview. Choose the SolidCraft document, STEP file or STL mesh.
 6. To slice the selected revision, select Prepare slice.
 7. For a local slicer, choose the engine and profile under Slice with.
 8. Select Slice revision.
@@ -247,14 +247,14 @@ Preparing a slice never starts a printer.
 8. Select Build and save revision.
 
 Studio stores the original file and a separate SC copy.
-Use Download original to recover the exact upload.
+To recover the exact upload, open **Download** and select **Download original**.
 STEP provides geometry without the original sketch history.
 SC retains the source features in the copy.
 The editor changes new features only.
 For an assembly, export one solid first.
 Convert a mesh to a solid before import.
 
-To start from a saved part, select its revision and choose Adapt revision.
+To start from a saved part, select its revision. Open **More** and choose **Adapt revision**.
 Add a pocket, a connector cutout, a mounting hole or a boss under Hardware edits.
 For a boss, set the plane offset so the cylinder touches the part.
 For a hole, choose the diameter and fit adjustment.

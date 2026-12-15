@@ -3,7 +3,7 @@
 Studio runs in a browser. You can pass a working copy to a compatible CAD tool and upload the edited file as a new revision. No Studio desktop helper is required.
 
 1. In Studio, select a saved revision.
-2. Select **Edit a copy in your CAD tool**.
+2. Below the preview, open **More** and select **Edit a copy in your CAD tool**.
 3. Open the downloaded `working-copy.sc` file in a compatible CAD tool.
 4. Edit the part and save the file on your computer.
 5. In Studio, select **Save edited revision**.

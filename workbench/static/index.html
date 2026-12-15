@@ -72,13 +72,41 @@
     .preview .hole { fill: #0e1014; stroke: #5eead4; stroke-width: 1.2; }
     .preview .center { stroke: #9aa5b8; stroke-width: 1; stroke-dasharray: 4 4; }
     .preview-empty { min-height: 350px; display: grid; place-items: center; text-align: center; padding: 45px; }
-    .preview-footer { border-top: 1px solid #d5dde8; min-height: 76px; padding: 12px 20px; background: #fcfdff; }
-    .measurement-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
-    .measurement-list .pair { min-width: 0; border-top: 0; border-right: 1px solid #d5dde8; padding: 3px 14px; display: grid; gap: 4px; }
-    .measurement-list .pair:last-child { border-right: 0; }
-    .measurement-list .pair span:last-child { text-align: left; font-size: 20px; font-weight: 600; }
-    .preview-footer .field { display: inline-flex; margin: 10px 10px 0 0; }
-    .preview-footer > a.secondary, #openDesktop { margin-top: 10px; vertical-align: top; }
+    .preview-footer { container-type: inline-size; padding: 0 16px 14px; background: #fcfdff; }
+    .measurement-list { margin: 0 -16px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); row-gap: 12px; padding: 13px 0; border-top: 1px solid #303a48; background: #151922; color: #edf0f5; }
+    .measurement-list .pair { border-top: 0; padding: 0 18px; display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 4px 10px; }
+    .measurement-list .pair + .pair { border-left: 1px solid #384451; }
+    .measurement-list .pair span:first-child { color: #b8c6d6; }
+    .measurement-list .pair span:last-child { text-align: left; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    #revisionTools { display: flex; gap: 10px; margin-top: 14px; font-size: 14px; position: relative; }
+    #revisionTools .select-wrap { margin-right: auto; }
+    #revisionTools select { width: 100%; }
+    #revisionTools details, #openFit { flex: none; }
+    #revisionTools details { position: relative; }
+    #revisionTools summary, #openFit { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; min-height: 40px; cursor: pointer; border: 1px solid #cbd5e2; border-radius: 6px; color: #29394e; font-weight: 600; list-style: none; }
+    #revisionTools summary::-webkit-details-marker { display: none; }
+    #revisionTools svg { width: 17px; height: 17px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    #downloads summary { color: #254c9e; border-color: #b8c8e9; background: #eef4ff; }
+    #revisionTools summary:hover, #revisionTools details[open] summary, #openFit:hover { border-color: #7b9bd9; background: #e5eefc; }
+    #moreActions:not(:has(button:not(.hidden))) { display: none; }
+    .revision-choices { position: absolute; z-index: 2; bottom: calc(100% + 8px); right: 0; width: 236px; max-width: 100cqi; max-height: 65vh; overflow: auto; border-radius: 9px; padding: 5px; border: 1px solid #384451; background: #151922; box-shadow: 0 8px 24px #0e101444; }
+    .revision-choices :is(button,a) { display: flex; align-items: center; min-height: 44px; width: 100%; border: 0; border-radius: 5px; text-align: left; padding: 8px 12px; text-decoration: none; font-weight: 500; background: transparent; color: #edf0f5; }
+    .revision-choices :is(button,a):is(:hover,:focus-visible) { background: #17364c; color: #bae6fd; outline-color: #38bdf8; outline-offset: -2px; }
+    #editActions { display: flex; gap: 8px; flex-wrap: wrap; }
+    #editActions p { flex-basis: 100%; margin-bottom: 0; }
+    @container (max-width: 580px) {
+      .measurement-list .pair { flex-direction: column; justify-content: start; padding: 0 10px; }
+      .measurement-list:has(.pair:nth-child(4)) { grid-template-rows: auto auto; }
+      .measurement-list:has(.pair:nth-child(4)) .pair:nth-child(2) { border-left: 0; }
+      #revisionTools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      #revisionTools .select-wrap { margin: 0; }
+      #revisionTools details { position: static; }
+      #revisionTools summary, #openFit, #revisionTools select { min-height: 44px; padding-block: 6px; }
+      #revisionTools select { padding-left: 8px; }
+      #openFit { padding-inline: 4px; }
+      #openFit svg { display: none; }
+      .revision-choices { width: 100%; }
+    }
     .card { min-width: 0; }
     #assistantCard, #importCard, #sliceSetup, #reviewCard { grid-column: 2; grid-row: 2; border-left: 1px solid #d5dde8; padding: 16px 22px; }
     .design-grid > .source-tabs { grid-column: 2; grid-row: 1; align-self: start; align-items: center; border-left: 1px solid #d5dde8; padding: 12px 22px 0; margin: 0; }
@@ -99,7 +127,6 @@
     select { appearance: none; -webkit-appearance: none; padding: 9px 38px 9px 11px; min-height: 40px; min-width: 0; max-width: 100%; background: #fcfdff; text-overflow: ellipsis; }
     .field .select-wrap { width: 100%; }
     .field .select-wrap select { width: 100%; }
-    .preview-footer .field .select-wrap { width: auto; }
     select, input[type=file], textarea { color: #27374b; border: 1px solid #c6d1de; border-radius: 5px; }
     input[type=file] { width: 100%; padding: 10px; }
     textarea { width: 100%; min-height: 88px; padding: 11px; resize: vertical; font-size: 16px; line-height: 1.5; }
@@ -121,10 +148,10 @@
     .grid h2 { border-bottom: 1px solid #d5dde8; padding: 15px 18px; }
     .grid .cardbody, #importCard .cardbody, #sliceSetup .cardbody { padding: 16px 0; }
     .grid .cardbody { padding: 16px 18px; }
-    #revisionDetails { margin-top: 12px; font-size: 13px; }
+    #revisionDetails { margin-top: 6px; font-size: 13px; }
     #revisionDetails summary { cursor: pointer; color: #536477; padding: 8px 0; }
     #reviewCard .cardbody { padding: 16px 0; }
-    #desktopNotice:not(:empty), #revisionNotice, #sliceNotice:not(:empty), #assistantNotice, #notice { color: #7c4914; font-size: 13px; margin-top: 10px; }
+    #desktopNotice:not(:empty), #revisionNotice:not(:empty), #sliceNotice:not(:empty), #assistantNotice, #notice { color: #7c4914; font-size: 13px; margin-top: 10px; }
     .hidden, [hidden] { display: none !important; }
     .access-pending .maker-only { display: none !important; }
     .access-pending #prepareSlice { display: none !important; }
@@ -160,9 +187,6 @@
       .source-name { font-size: 12px; }
       #prepareSlice { padding: 9px; }
       #assistantCard, #importCard, #sliceSetup { padding: 16px; }
-      .preview-footer { padding: 12px 7px; }
-      .measurement-list .pair { padding: 3px 8px; }
-      .measurement-list .pair span:last-child { font-size: 18px; }
       .source-tabs button { flex: 1; }
       .source-tabs { flex-wrap: wrap; }
       button, select { min-height: 44px; }
@@ -296,7 +320,47 @@
             <div class="view-toolbar"><strong id="modelViewLabel">Model view</strong><label class="select-wrap"><span class="sr">View angle</span><select id="viewAngle" aria-label="View angle"><option value="review" hidden>Reviewed views</option><option value="iso">Isometric</option><option value="top">Top</option><option value="front">Front</option></select></label></div>
             <div id="geometry"><div class="preview-empty muted">A preview appears after you create or import a model.</div></div>
           </div>
-          <div class="preview-footer"><div id="measurements"></div><div class="field"><label class="sr" for="revision">Revision</label><span class="select-wrap"><select id="revision" aria-label="Revision" disabled><option>No revision yet</option></select></span></div><button type="button" id="openDesktop" class="secondary maker-only hidden">Edit a copy in your CAD tool</button><a id="originalFile" class="secondary hidden">Download original</a><button id="openFit" class="secondary maker-only hidden">Fit and print review</button><button id="adaptRevision" class="secondary maker-only hidden">Adapt revision</button><a id="downloadModel" class="secondary hidden">Download .sc model</a><a id="downloadStl" class="secondary hidden">Download STL</a><a id="downloadStep" class="secondary hidden">Download STEP</a><button type="button" id="saveEnmeshHub" class="secondary hidden" disabled>Save to Enmesh Hub</button><a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a><button type="button" id="saveManyfold" class="secondary hidden" disabled>Save to Manyfold</button><a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a><details id="revisionDetails"><summary>Model details</summary><div id="revisionDetailsContent"></div></details><div id="revisionNotice" role="status" aria-live="polite"></div><a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to your CAD tool</a><div id="editActions" class="hidden">
+          <div class="preview-footer">
+            <div id="measurements"></div>
+            <div id="revisionTools" role="group" aria-label="Revision actions" hidden>
+              <label class="select-wrap"><span class="sr">Revision</span>
+                <select id="revision" disabled><option>No revision yet</option></select>
+              </label>
+              <button type="button" id="openFit" class="secondary hidden">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4m4-4 3 3 7-7"/></svg>
+                Fit and print review
+              </button>
+              <details name="revision-actions" id="downloads">
+                <summary>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+                  Download
+                </summary>
+                <div class="revision-choices">
+                  <a id="downloadStl" class="hidden" download>Download STL</a>
+                  <a id="downloadStep" class="hidden" download>Download STEP</a>
+                  <a id="downloadModel" class="hidden" download>Download .sc model</a>
+                  <a id="originalFile" class="hidden" download>Download original</a>
+                </div>
+              </details>
+              <details name="revision-actions" id="moreActions">
+                <summary>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path stroke-width="4" d="M4 12h.01M12 12h.01M20 12h.01"/></svg>
+                  More
+                </summary>
+                <div class="revision-choices">
+                  <button type="button" id="adaptRevision" class="hidden">Adapt revision</button>
+                  <button type="button" id="openDesktop" class="hidden">Edit a copy in your CAD tool</button>
+                  <button type="button" id="saveEnmeshHub" class="hidden" disabled>Save to Enmesh Hub</button>
+                  <button type="button" id="saveManyfold" class="hidden" disabled>Save to Manyfold</button>
+                </div>
+              </details>
+            </div>
+            <details id="revisionDetails" class="hidden"><summary>Model details</summary><div id="revisionDetailsContent"></div></details>
+            <div id="revisionNotice" role="status" aria-live="polite"></div>
+            <a id="enmeshHubModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Enmesh Hub</a>
+            <a id="manyfoldModel" class="hidden" target="_blank" rel="noopener noreferrer">Open in Manyfold</a>
+            <a id="desktopContinue" class="secondary hidden" target="_blank" rel="noopener noreferrer">Continue to your CAD tool</a>
+            <div id="editActions" class="hidden">
             <p class="muted">Keep your edited .sc file until Studio shows the new revision.</p>
             <button type="button" class="secondary" id="editSave">Save edited revision</button>
             <input type="file" hidden accept=".sc" id="editFile">
@@ -308,8 +372,10 @@
       <section id="manualCard" class="card hidden" aria-labelledby="manualTitle">
         <div class="cardhead"><h2 id="manualTitle">Parametric design</h2><span class="muted">Server CAD</span></div>
         <p id="manualHint">Draw a profile or choose a template. Set its dimensions in millimeters and build a solid without AI.</p>
-        <button class="primary" id="openManual">Open workbench</button>
-        <button class="secondary" id="openDraft" hidden>Review external draft</button>
+        <div class="actions">
+          <button class="primary" id="openManual">Open workbench</button>
+          <button class="secondary" id="openDraft" hidden>Review external draft</button>
+        </div>
         <p class="hint" id="manualStatus" role="status"></p>
       </section>
       <section class="card" id="assistantCard" aria-labelledby="assistantHeading">
@@ -547,6 +613,28 @@
   const revisionDetails = document.getElementById('revisionDetails');
   const revisionDetailsContent = document.getElementById('revisionDetailsContent');
   const revisionSelect = document.getElementById('revision');
+  const revisionTools = document.getElementById('revisionTools');
+  function closeRevisionChoices(event) {
+    const menu = revisionTools.querySelector('details[open]');
+    if (!menu || (event && menu.contains(event.target))) return;
+    menu.open = false;
+  }
+  document.addEventListener('click', closeRevisionChoices);
+  document.addEventListener('focusin', closeRevisionChoices);
+  revisionTools.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const menu = revisionTools.querySelector('details[open]');
+    if (!menu) return;
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  });
+  revisionTools.addEventListener('click', event => {
+    const item = event.target.closest('.revision-choices :is(a,button)');
+    if (!item) return;
+    const menu = item.closest('details');
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  }, true);
   const assistantNotice = document.getElementById('assistantNotice');
   const sessionRecovery = document.getElementById('sessionRecovery');
   const revisionNotice = document.getElementById('revisionNotice');
@@ -895,6 +983,8 @@
     revisionSelect.disabled = true;
     assistantNotice.textContent = '';
     revisionNotice.textContent = '';
+    enmeshHubModel.classList.add('hidden');
+    manyfoldModel.classList.add('hidden');
     noticeNode.textContent = '';
     for (const node of document.querySelectorAll('#projects .active, #jobs .active')) node.classList.remove('active');
     sourceName.textContent = 'Choose a design or import a model.';
@@ -966,6 +1056,8 @@
     return element;
   }
   function preview(measurements, visualReviewUrl = null) {
+    closeRevisionChoices();
+    revisionTools.hidden = !selectedRevision;
     orbitYaw = 0;
     lastMeasurements = measurements;
     if (measurements?.preview?.faces?.length) {
@@ -1294,9 +1386,7 @@
     setAssembly(null);
     preview(selectedRevision && {...selectedRevision.measurements, preview: selectedRevision.preview || selectedRevision.measurements?.preview},
       selectedRevision?.visual_review_sha256 ? `/api/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(selectedRevision.id)}/visual-review` : null);
-    const hasDetails = (desktopUrl && selectedRevision) || selectedRevision?.features?.length || selectedRevision?.checks?.length || selectedRevision?.changed_features;
     const details = revisionDetailsContent;
-    revisionDetails.classList.toggle('hidden', !hasDetails);
     if (selectedRevision?.features?.length) {
       for (const feature of selectedRevision.features) line(details, feature.label || feature.name, feature.type);
     }
@@ -1312,6 +1402,7 @@
         if (Array.isArray(names) && names.length) line(details, label, names.join(', '));
       }
     }
+    revisionDetails.classList.toggle('hidden', !details.childElementCount);
     showEditActions();
     openDesktop.classList.toggle('hidden', !desktopUrl || !selectedRevision);
     desktopNotice.replaceChildren();
@@ -1327,7 +1418,7 @@
     enmeshHubModel.classList.add("hidden");
     saveManyfold.disabled = !canMake || !manyfoldConfigured || !selectedRevision;
     manyfoldModel.classList.add("hidden");
-    revisionNotice.textContent = selectedRevision ? `Revision ${revisions.indexOf(selectedRevision) + 1} ready for review.` : '';
+    revisionNotice.textContent = '';
     projectsNode.querySelectorAll('button').forEach(button => button.classList.toggle('active', button.dataset.project === project.id));
   }
   async function refreshProjects() {
@@ -2151,8 +2242,6 @@
       canMake = session.role === 'maker';
       desktopUrl = canMake ? session.desktop || null : null;
       if (desktopUrl) {
-        if (desktopUrl === 'local') openDesktop.textContent = 'Edit a copy in your CAD tool';
-        revisionDetails.append(downloadModel, downloadStep);
         try {
           const {edit} = await request('/api/desktop-sessions/active');
           if (edit) rememberDesktop({id:edit.id, project:edit.project_id, base:edit.parent_id, last:edit.revision_id || edit.parent_id});

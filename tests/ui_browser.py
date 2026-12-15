@@ -249,6 +249,23 @@ with sync_playwright() as playwright:
     page.locator('#projects button[data-project="cup"]').click()
     page.get_by_text('Outside diameter', exact=True).wait_for()
     assert 'Floor' in page.locator('#measurements').inner_text()
+    downloads = page.locator('#downloads summary')
+    more = page.locator('#moreActions summary')
+    expect(page.locator('#revisionDetails')).to_be_hidden()
+    downloads.click()
+    expect(page.locator('#downloadModel')).to_be_visible()
+    expect(page.locator('#downloadModel')).to_have_attribute('href', '/api/projects/cup/revisions/two/model')
+    expect(page.locator('#downloadStep')).to_be_hidden()
+    expect(page.locator('#downloadStl')).to_be_hidden()
+    more.click()
+    expect(page.locator('#downloadModel')).to_be_hidden()
+    expect(page.locator('#openDesktop')).to_be_visible()
+    page.locator('#openDesktop').press('Escape')
+    expect(more).to_be_focused()
+    expect(page.locator('#openDesktop')).to_be_hidden()
+    downloads.click()
+    page.locator('#measurements').click()
+    expect(page.locator('#downloadModel')).to_be_hidden()
     page.locator('#designHistory summary').click()
     page.locator('#projects button[data-project="plate"]').click()
     page.get_by_text('Length × width × thickness', exact=True).wait_for(timeout=3000)
@@ -268,6 +285,7 @@ with sync_playwright() as playwright:
     assert page.locator('#assistantCard').is_hidden()
     page.locator('#previewImport').click()
     page.locator('#sourceName').get_by_text('Import · cup.sc').wait_for()
+    expect(page.locator('#revisionTools')).to_be_hidden()
     assert page.locator('#geometry svg').count() == 1
     expect(page.locator('.preview-caption')).to_have_text('36 × 36 × 24 mm')
     page.locator('#geometry').press('ArrowRight')
@@ -299,7 +317,7 @@ with sync_playwright() as playwright:
     runs['plate'] = {'id': 'run1', 'state': 'ready', 'revision_id': 'three', 'message': 'Foot ready'}
     projects['plate']['revisions'].append(new_rev)
     page.get_by_text('Revision ready for review.').wait_for()
-    page.locator('#revisionDetails').evaluate('(node) => node.open = true')
+    page.locator('#revisionDetails summary').click()
     page.get_by_text('Foot length', exact=True).wait_for()
     assert page.locator('#geometry svg line').count() == 3
     assert page.locator('#revision').input_value() == 'three'
@@ -556,7 +574,8 @@ with sync_playwright() as playwright:
     assert not failures, failures
     narrow.close()
     projects['block'] = {'id': 'block', 'messages': [], 'revisions': [{
-        'id': 'original', 'measurements': plate, 'manual': {'variables': {'BlockLength': 20}, 'features': []}}]}
+        'id': 'original', 'measurements': plate, 'manual': {'variables': {'BlockLength': 20}, 'features': []},
+        'source_sha256': 'a' * 64, 'step_sha256': 'b' * 64, 'mesh_sha256': 'c' * 64}]}
     draft = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True)
     draft.route('**/api/**', respond)
     def check_draft(route):
@@ -571,6 +590,30 @@ with sync_playwright() as playwright:
     draft.route('**/api/projects/block/drafts/review', check_draft)
     previous_calls = len(calls)
     draft.goto(f'http://127.0.0.1:{server.server_port}/index.html?design=block&rev=original')
+    expect(draft.locator('#openFit')).to_be_visible()
+    controls = draft.locator('#revisionTools > *')
+    for width, columns in [(390, 2), (1366, 4), (320, 2)]:
+        draft.set_viewport_size({'width': width, 'height': 844})
+        boxes = [control.bounding_box() for control in controls.all()]
+        assert len(boxes) == 4
+        assert len({box['y'] for box in boxes}) == 4 // columns
+        for index, box in enumerate(boxes):
+            assert box['x'] >= 0 and box['x'] + box['width'] <= width
+            if index % columns:
+                prev = boxes[index - 1]
+                assert box['x'] - prev['x'] - prev['width'] >= 8
+    draft.set_viewport_size({'width': 390, 'height': 844})
+    draft.locator('#downloads summary').click()
+    for element, suffix in [('downloadStl', 'stl'), ('downloadStep', 'step'), ('downloadModel', 'model')]:
+        link = draft.locator('#' + element)
+        expect(link).to_be_visible()
+        expect(link).to_have_attribute('href', '/api/projects/block/revisions/original/' + suffix)
+    assert draft.locator('.preview-footer').evaluate('el => el.scrollWidth <= el.clientWidth')
+    draft.locator('#moreActions summary').click()
+    expect(draft.locator('#adaptRevision')).to_be_visible()
+    expect(draft.locator('#saveManyfold')).to_be_hidden()
+    expect(draft.locator('#saveEnmeshHub')).to_be_hidden()
+    draft.keyboard.press('Escape')
     draft.locator('#openDraft').click()
     expect(draft.locator('#draftPrompt')).to_have_value('Share BlockLength')
     expect(draft.locator('#draftSave')).to_be_disabled()
@@ -591,7 +634,9 @@ with sync_playwright() as playwright:
     manual.route('**/api/**', respond)
     manual.add_init_script('window.open = () => null')
     manual.goto(f'http://127.0.0.1:{server.server_port}/index.html?design=cup&rev=two')
+    manual.locator('#moreActions summary').click()
     manual.get_by_role('button', name='Edit a copy in your CAD tool').click()
+    expect(manual.locator('#openDesktop')).to_be_hidden()
     expect(manual.get_by_role('link', name='Continue to your CAD tool')).to_have_attribute(
         'href', 'https://desktop.example')
     projects['cup']['revisions'].append({**new_rev, 'id': 'edited', 'origin': 'desktop', 'parent_id': 'two'})
@@ -618,11 +663,23 @@ with sync_playwright() as playwright:
     local_edit.on('response', lambda response: local_failures.append(f'{response.status} {response.url}')
                   if response.status >= 400 else None)
     local_edit.route('**/api/**', respond)
+    local_edit.route('**/api/session', lambda route: route.fulfill(
+        json={'role': 'maker', 'desktop': 'local', 'enmesh_hub': True, 'manyfold': True}))
+    local_edit.route('**/api/projects/cup/revisions/two/enmesh-hub', lambda route: route.fulfill(
+        json={'url': 'https://hub.example/cup'}))
     local_edit.goto(f'http://127.0.0.1:{server.server_port}/index.html?design=cup&rev=two')
+    local_edit.locator('#moreActions summary').click()
+    expect(local_edit.locator('#saveManyfold')).to_be_enabled()
+    local_edit.locator('#saveEnmeshHub').click()
+    expect(local_edit.locator('#enmeshHubModel')).to_be_visible()
+    expect(local_edit.locator('#enmeshHubModel')).to_have_attribute('href', 'https://hub.example/cup')
+    local_edit.locator('#moreActions summary').click()
     with local_edit.expect_download() as download_info:
         local_edit.get_by_role('button', name='Edit a copy in your CAD tool').click()
     assert download_info.value.suggested_filename == 'working-copy.sc'
     expect(local_edit.locator('#desktopNotice')).to_contain_text('Save edited revision')
+    local_edit.locator('#newProject').click()
+    expect(local_edit.locator('#enmeshHubModel')).to_be_hidden()
     assert not local_failures, local_failures
     local_edit.close()
 
@@ -637,6 +694,10 @@ with sync_playwright() as playwright:
     assert viewer.locator('#newProject').is_hidden()
     assert viewer.locator('#prepareSlice').is_hidden()
     assert viewer.locator('#sliceRevision').is_hidden()
+    expect(viewer.locator('#moreActions')).to_be_hidden()
+    expect(viewer.locator('#openFit')).to_be_hidden()
+    viewer.locator('#downloads summary').click()
+    expect(viewer.locator('#downloadModel')).to_be_visible()
     viewer.close()
     browser.close()
 server.shutdown()

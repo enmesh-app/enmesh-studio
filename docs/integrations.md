@@ -35,7 +35,7 @@ Upload SolidCraft source documents, STEP interchange files, STL meshes, CAD prog
 
 For a manual G-code link, use [Export review for Hub](design-workspace.md#record-a-slice-review-in-hub). Studio excludes external G-code from the revision upload.
 
-Select a revision and click **Save to Enmesh Hub**. Studio sends `model.sc`, `model.step` (when generated), `model.stl`, `program.json`, measurements, checks, and optional verified G-code with `Idempotency-Key: enmesh-rev:<project_id>:<revision_id>`. Transient timeouts retry with the same key so Enmesh Hub links existing revisions without creating duplicate Model Sets.
+Select a revision. Below the preview, open **More** and choose **Save to Enmesh Hub**. Studio sends `model.sc`, `model.step` (when generated), `model.stl`, `program.json`, measurements, checks, and optional verified G-code with `Idempotency-Key: enmesh-rev:<project_id>:<revision_id>`. Transient timeouts retry with the same key so Enmesh Hub links existing revisions without creating duplicate Model Sets.
 
 ## Save a Revision to Manyfold (v0 API)
 
@@ -48,7 +48,7 @@ Upload SolidCraft source documents, STEP interchange files, and STL previews int
 
 For a manual G-code link, use [Export review for Hub](design-workspace.md#record-a-slice-review-in-hub). Studio excludes external G-code from the revision upload.
 
-Select a revision and click **Save to Manyfold** to upload `.sc`, `.step` (when generated), and `.stl` files together as one model set. Studio saves the returned model URL on the revision. If the network drops after upload starts, inspect the library before retrying to avoid duplicates.
+Select a revision. Below the preview, open **More** and choose **Save to Manyfold**. Studio uploads the `.sc`, `.step` (when available), and `.stl` files as one model set. Studio saves the returned model URL on the revision. If the network drops after upload starts, inspect the library before retrying to avoid duplicates.
 
 ## Save a Slice to Printbuddy
 
