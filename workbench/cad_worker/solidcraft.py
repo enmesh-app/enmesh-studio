@@ -25,6 +25,7 @@ MAX_REPLY = 96 * 1024 * 1024
 MAX_REQUEST = 45 * 1024 * 1024
 MAX_COMMANDS = 256
 COMMAND_TIMEOUT = 90
+PREVIEW_TIMEOUT = 3
 VERSION_TIMEOUT = 20
 
 SUPPORTED_DOCUMENT_SUFFIXES = frozenset((".sc", ".step", ".stp"))
@@ -44,6 +45,10 @@ FORBIDDEN_PREFIXES = (
 
 class CadWorkerError(RuntimeError):
     """A bounded worker failure suitable for a maker-facing diagnostic."""
+
+
+class CadWorkerTimeout(CadWorkerError):
+    """A CAD operation exceeded its time limit."""
 
 
 def _sanitize_error(text: str) -> str:
@@ -354,7 +359,7 @@ class SolidCraftWorker:
         except OSError as error:
             raise CadWorkerError(f"SolidCraft execution failed: {_sanitize_error(str(error))}") from error
         except subprocess.TimeoutExpired as error:
-            raise CadWorkerError(f"SolidCraft exceeded {timeout} seconds.") from error
+            raise CadWorkerTimeout(f"SolidCraft exceeded {timeout} seconds.") from error
 
     def check_ready(self) -> str:
         with tempfile.TemporaryDirectory(prefix="enmesh-sc-ready-") as temp:
@@ -421,35 +426,34 @@ class SolidCraftWorker:
             if direct is not None:
                 return direct
 
-        def with_detail(preview: dict) -> dict:
-            if interactive:
-                return {**preview, "simplified": True}
-            if triangles is not None:
-                detail = studio_preview(triangles, bbox_min, bbox_max)
-                if detail:
-                    preview["home_png"] = detail
-            return preview
+        # The saved STL already contains the complete part. Reopening the CAD
+        # document for a thumbnail can cost more than building the part itself.
+        if triangles is not None and not interactive:
+            preview = _decimate_preview(triangles, bbox_min, bbox_max)
+            detail = studio_preview(triangles, bbox_min, bbox_max)
+            if detail:
+                preview["home_png"] = detail
+            return {**preview, "simplified": True}
 
-        diag = max(math.dist(bbox_min, bbox_max), 1.0)
-        factors = (0.0005, 0.002, 0.015) if interactive else (0.015, 0.04, 0.09)
-        for index, factor in enumerate(factors):
-            chord = round(max(diag * factor, 0.02 if interactive else 0.4), 3)
-            coarse_stl = temp_dir / f"preview_{index}.stl"
+        # For very dense parts, try one bounded export before reducing the
+        # original mesh. Failures here must not mask failures of the real build.
+        coarse_stl = temp_dir / "preview.stl"
+        chord = round(max(math.dist(bbox_min, bbox_max) * (0.002 if interactive else 0.015), 0.02), 3)
+        try:
             res = self._run_cli(
                 ["run", "--in", str(doc_path), "--out", str(coarse_stl), "--chord", str(chord), "--quiet"],
-                cwd=temp_dir,
+                cwd=temp_dir, timeout=PREVIEW_TIMEOUT,
             )
-            if res.returncode == 0 and coarse_stl.is_file() and 0 < coarse_stl.stat().st_size <= MAX_DOCUMENT:
-                try:
-                    coarse_tris = list(_triangles(coarse_stl.read_bytes()))
-                except RenderBudgetExceeded:
-                    continue
-                candidate = _triangles_to_preview(coarse_tris, max_faces=25000 if interactive else 2500)
+            if res.returncode == 0 and 0 < coarse_stl.stat().st_size <= MAX_DOCUMENT:
+                candidate = _triangles_to_preview(list(_triangles(coarse_stl.read_bytes())),
+                                                  max_faces=25000 if interactive else 2500)
                 if candidate is not None:
-                    return with_detail(candidate)
+                    return {**candidate, "simplified": True}
+        except (CadWorkerError, OSError, ValueError):
+            pass  # Only the optional export failed. Validate the original below.
         if triangles is None:
             triangles = _parse_stl_triangles(stl_bytes)
-        return with_detail(_decimate_preview(triangles, bbox_min, bbox_max))
+        return {**_decimate_preview(triangles, bbox_min, bbox_max), "simplified": True}
 
     def _build_report(self, doc_path: Path, stl_path: Path, checks: list[dict], temp_dir: Path,
                       *, selection: str | None = None, inspect_only: bool = False,

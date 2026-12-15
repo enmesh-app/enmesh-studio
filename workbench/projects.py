@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .cad_worker.solidcraft import CadWorkerTimeout
 from .drafts import check_size, draft_prompt, parse_draft, require_review, review_token
 from .manual import FeatureError, build_manual, compile_design
 
@@ -622,6 +623,8 @@ class ProjectStore:
                 message = "Enmesh could not finish this request. You can retry or edit your description."
                 if "manual" in run:
                     message = "SolidCraft could not build one closed part. Review the sketch, depth and feature overlap."
+                if isinstance(error, CadWorkerTimeout):
+                    message = "SolidCraft timed out. Try again or simplify the sketch."
                 if isinstance(error, FeatureError):
                     message = str(error)
                 if run.get("parent_revision_id"):

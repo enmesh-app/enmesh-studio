@@ -142,6 +142,37 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(len(preview["faces"]), count)
         self.assertNotIn("simplified", preview)
 
+    def test_saved_preview_reuses_the_full_mesh_without_a_second_export(self) -> None:
+        tri = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
+        mesh = bytes(80) + struct.pack("<I", 11470) + tri * 11470
+        worker = SolidCraftWorker()
+        with tempfile.TemporaryDirectory() as temp, patch.object(worker, "_run_cli", side_effect=AssertionError):
+            root = Path(temp)
+            preview = worker._build_preview(root / "tray.sc", mesh, [0]*3, [1]*3, root)
+        self.assertTrue(preview["simplified"])
+        self.assertTrue(0 < len(preview["faces"]) <= 2500)
+
+    def test_optional_export_timeout_uses_validated_mesh_only(self) -> None:
+        tri = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
+        mesh = bytes(80) + struct.pack("<I", 25001) + tri * 25001
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch("workbench.cad_worker.solidcraft.subprocess.run",
+                  side_effect=subprocess.TimeoutExpired("solidcraft", 3)) as run,
+        ):
+            root = Path(temp)
+            worker = SolidCraftWorker()
+            with patch.object(worker, "_command", return_value=["solidcraft"]):
+                preview = worker._build_preview(root / "tray.sc", mesh, [0]*3, [1]*3, root, interactive=True)
+                self.assertTrue(preview["simplified"])
+                self.assertTrue(preview["faces"])
+                run.assert_called_once()
+                self.assertEqual(run.call_args.kwargs["timeout"], 3)
+                with self.assertRaisesRegex(CadWorkerError, "exceeded"):
+                    worker._run_cli(["run", "program.json"], cwd=root)
+                with self.assertRaises(ValueError):
+                    worker._build_preview(root / "tray.sc", b"invalid", [0]*3, [1]*3, root)
+
     def test_dense_stl_triggers_coarse_fallback_without_render_budget_error(self) -> None:
         header = b"\x00" * 80
         facet_count = 120_001

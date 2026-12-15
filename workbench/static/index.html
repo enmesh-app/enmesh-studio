@@ -1230,6 +1230,9 @@
       const size = selected?.measurements || m;
       caption.textContent = (selected ? selected.name + ' · ' : assembly ? 'Assembly · ' : '') +
         [size.width_mm, size.depth_mm, size.height_mm].map(n => Number.isFinite(n) ? Number(n.toFixed(3)) : "?").join(' × ') + ' mm';
+      if (m.preview.simplified && !(angle === 'iso' && m.preview.home_png && !assembly)) {
+        caption.textContent += ' · Simplified view';
+      }
       geometryNode.append(caption);
       const list = document.createElement('div');
       list.className = 'measurement-list';

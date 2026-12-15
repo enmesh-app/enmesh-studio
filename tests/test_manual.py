@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from workbench.cad_worker.solidcraft import CadWorkerTimeout
 from workbench.manual import compile_design, inspect_features, FeatureError
 from workbench.projects import ProjectRequestConflictError, ProjectStore
 
@@ -139,6 +140,15 @@ class ManualTests(unittest.TestCase):
         self.assertIn("Cut 2", missed["message"])
         self.assertEqual(len(self.store.get(self.pid)["revisions"]), 1)
         self.assertTrue(self.store.model_bytes(self.pid, first))
+
+    def test_build_timeout_preserves_revision_and_reports_timeout(self):
+        first = self.build(example())["revision_id"]
+        with patch.object(self.worker, "build", side_effect=CadWorkerTimeout("expired")):
+            failed = self.build(example(), "again", first, first)
+        self.assertEqual(failed["state"], "failed")
+        self.assertIn("timed out", failed["message"])
+        self.assertNotIn("closed part", failed["message"])
+        self.assertEqual([r["id"] for r in self.store.get(self.pid)["revisions"]], [first])
 
     def test_probe_rejects_a_disconnected_feature(self):
         with self.assertRaises(FeatureError):
