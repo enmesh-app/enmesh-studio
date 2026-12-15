@@ -1,6 +1,5 @@
 #manualCard { grid-area:2/2; padding:16px 22px; border-left:1px solid #d5dde8; }
 #manualHint { line-height:1.55; font-size:15px; }
-#openDraft { margin-top:8px; }
 #draftDialog {
   color-scheme:dark; color:#edf0f5; background:#14171f; border:1px solid #384451;
   border-radius:14px; width:min(560px,94vw); max-height:92dvh; padding:0; font-size:14px;
