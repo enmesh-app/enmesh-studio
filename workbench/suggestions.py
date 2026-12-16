@@ -27,7 +27,7 @@ def _measurements(note: str) -> list[float]:
     values = [number(float(m[1]), "Measurement", 0.01) for m in _MEASUREMENT.finditer(note)]
     remaining = _MEASUREMENT.sub("", note)
     if (not values or re.search(r"\d|[±+−/=<>?]|\b(?:unknown|unspecified|missing|TBD|or)\b", remaining, re.I)
-            or re.search(r"mm\s*(?:[-–—]|to\b)\s*\d|[-–—]\s*\d", note, re.I)):
+            or re.search(r"(?:mm\s*to\b|[-–—])\s*\.?\d", note, re.I)):
         raise ValueError("Give each size as a positive number followed by mm. Use a decimal point and omit ranges.")
     if len(values) > 12:
         raise ValueError("Use at most 12 measurements at a time.")

@@ -41,6 +41,15 @@ class SuggestionTests(unittest.TestCase):
                 self.assertEqual(body["inputs"], original)
         remote.assert_not_called()
 
+    def test_leading_decimal_keeps_its_value_but_rejects_signs_and_ranges(self):
+        body, data = example("tray-v1", "Floor .5 mm")
+        result = suggest(dict(body, reply=json.dumps(dict(data, fields=["Floor"]))))
+        self.assertEqual(result["inputs"]["Floor"], 0.5)
+        self.assertNotIn("problem", result)
+        for note in ("Floor - .5 mm", "Floor .5 mm to .9 mm", "Wall .3 mm – .4 mm"):
+            with self.subTest(note=note), self.assertRaisesRegex(ValueError, "positive number"):
+                suggest(dict(mode="prompt", template="tray-v1", note=note))
+
     def test_reject_stale_incomplete_or_untrusted_replies(self):
         body, data = example()
         valid = dict(data, fields=["SpacingX"])
