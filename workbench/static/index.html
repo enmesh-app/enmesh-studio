@@ -306,6 +306,10 @@
       <div><h1 id="workbenchTitle">New design</h1><p class="source-name" id="sourceName">Sketch a part, describe it with AI, or import a model.</p></div>
       <button type="button" class="primary maker-only" id="prepareSlice" disabled>Prepare slice</button>
     </div>
+    <div id="recoveryNotice" hidden>
+      <button class="secondary" type="button" id="recoveryOpen" hidden></button>
+      <span role="status" id="recoveryWarning"></span>
+    </div>
     <div class="design-grid">
       <div class="source-tabs" role="tablist" aria-label="Choose a model source">
         <button type="button" class="secondary maker-only" id="manualTab" role="tab" aria-selected="false" aria-controls="manualCard">Sketch</button>
@@ -436,6 +440,14 @@
     </div>
   </main>
 </div>
+<dialog id="recoveryDialog" class="review-dialog" aria-labelledby="recoveryTitle">
+  <header><h2 id="recoveryTitle">Sketch drafts</h2><button id="recoveryClose">Close</button></header>
+  <div class="recovery-body">
+    <p>Drafts stay in this browser. Restore opens an editable sketch. You choose when to preview or save a revision.</p>
+    <p id="recoveryStatus" role="status"></p>
+    <div id="recoveryList"></div>
+  </div>
+</dialog>
 <dialog id="suggestDialog" class="review-dialog" aria-labelledby="suggestTitle">
   <header><h2 id="suggestTitle">Match measurements</h2><span id="suggestTemplate"></span></header>
   <div id="suggestForm">
@@ -575,7 +587,7 @@
         <div class="cad-render">
           <canvas id="cadSolid" width="800" height="576" tabindex="0" aria-label="Draft solid. Use arrows to orbit and Home to reset."></canvas>
           <button id="cadAxis" hidden aria-label="Drag along the extrusion axis" title="Drag along this arrow to change depth">↑</button>
-          <div class="cad-reading"><span id="cadPreviewStatus" role="status"></span><button id="cadRefresh3d" hidden>Retry</button></div>
+          <div class="cad-reading"><span id="cadPreviewStatus" role="status"></span><button id="cadRefresh3d" hidden>Retry</button><button id="cadResumePreview" hidden>Preview solid</button></div>
           <output id="cadSize3d"></output>
         </div>
         <p id="cadDistance"></p>
@@ -633,7 +645,14 @@
       <p>Use mm, cm or in. Try width/2-margin or (2 in + 4 mm)/2.</p>
     </section>
   </div>
-  <div class="cad-bar"><span role="status" id="cadMessage"></span><a href="/auth/login" hidden id="cadLogin" target="_blank" rel="noopener">Sign in again</a><button id="cadSave">Build and save revision</button></div>
+  <div class="cad-bar">
+    <div class="cad-feedback">
+      <span role="status" id="cadMessage"></span>
+      <span role="status" id="cadDraftTime"></span>
+    </div>
+    <a href="/auth/login" hidden id="cadLogin" target="_blank" rel="noopener">Sign in again</a>
+    <button id="cadSave">Build and save revision</button>
+  </div>
 </dialog>
 <dialog id="fitDialog" aria-labelledby="fitTitle">
   <form id="fitForm">
@@ -670,6 +689,7 @@
 <script src="/readiness.js"></script>
 <script src="/solid-view.js"></script>
 <script src="/suggestions.js"></script>
+<script src="/recovery.js"></script>
 <script src="/manual.js"></script>
 <script src="/draft.js"></script>
 <script>
@@ -996,6 +1016,7 @@
     if (!working && previewStatus.classList.contains('busy')) setPreviewStatus();
     watchingRun = working;
     document.getElementById('openManual').disabled = working || !canMake;
+    document.getElementById('recoveryOpen').disabled = working || !canMake;
     document.getElementById('openDraft').disabled = working || !canMake;
     sendButton.disabled = working || !assistantConfigured || !canMake;
     revisionSelect.disabled = working || !currentProject?.revisions?.length;
@@ -1032,6 +1053,7 @@
   };
   importTab.onclick = () => { if (importTab.getAttribute('aria-selected') !== 'true') { clearActive(); chooseMode('import'); } };
   function clearActive() {
+    editor.detach();
     setPreviewStatus();
     sourceEpoch++;
     activeSource = null;
@@ -1921,9 +1943,11 @@
     signOut.disabled = true;
     try {
       await request('/auth/logout', {method: 'POST'});
+      const cleared = await recovery.signOut();
       const signedOut = document.createElement('main');
       heading(signedOut, 'Signed out of Enmesh Studio');
       paragraph(signedOut, 'Your local studio session ended.');
+      if (!cleared) paragraph(signedOut, 'Studio could not clear sketch drafts. Clear site data on this browser.');
       const signIn = document.createElement('a');
       signIn.className = 'primary';
       signIn.href = '/auth/login';
@@ -2321,6 +2345,7 @@
     try {
       const session = await request('/api/session');
       canMake = session.role === 'maker';
+      if (canMake) await recovery.initialize(session);
       desktopUrl = canMake ? session.desktop || null : null;
       if (desktopUrl) {
         try {
@@ -2401,7 +2426,19 @@
       if (epoch === sourceEpoch) setWorking(false);
     }
   }
-  const editor = createManualEditor(svgElement, saveSketch, createTemplateSuggestions(request, () => templateProvider));
+  const recovery = createSketchRecovery(request, () => ({
+    project:currentProject?.id || null, parent:selectedRevision?.id || null,
+    revision:selectedRevision ? currentProject.revisions.indexOf(selectedRevision)+1 : null
+  }), (record, project) => {
+    if (!canMake || watchingRun) throw new Error('Wait for the current build to finish.');
+    clearActive();
+    returnToDesign();
+    if (project) renderProject(project, record.parent);
+    chooseMode('manual', false);
+    const base = project?.revisions.find(r=>r.id===record.design.base?.revision);
+    editor.open(record.design, selectedRevision?.id || project?.id || 'new', base?.measurements, record);
+  }, id => editor.detach(id));
+  const editor = createManualEditor(svgElement, saveSketch, createTemplateSuggestions(request, () => templateProvider), recovery);
   const reviewDraft = createDraftReview(request, (projectId, approval) => {
     if (projectId !== currentProject?.id || approval.revision_id !== selectedRevision?.id) {
       throw new Error('The active revision changed. Reopen the design.');

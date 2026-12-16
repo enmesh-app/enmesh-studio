@@ -211,9 +211,37 @@ An extrusion uses five commands.
 A counterbore uses five more.
 
 Undo and Redo affect the current draft.
-Save before you reload the page or open another design.
 If a build fails, correct the draft or use Undo.
 Studio keeps the last successful revision.
+
+## Recover a sketch draft
+
+After an edit, check **Draft saved** and its time at the bottom of the workbench.
+Studio saves a copy in this browser, even before the first build or after a failed build.
+If you see a storage warning, keep the tab open and save a revision before you leave.
+
+1. Return to Studio in the same browser profile and workspace. If your session expired, sign in with the same account.
+2. Select **Sketch drafts** below the design title. Find the sketch by name, time and parent revision.
+3. Select **Compare** to see the changes since the latest save. Check the dimensions and operations.
+4. Select **Restore**. If a newer revision exists, read the warning and choose whether to restore the older draft.
+5. Edit the sketch or select **Preview solid**. To keep the result, select **Build and save revision**.
+
+Restore opens the inputs and operations with the preview paused. It starts no build, AI request, slice or print.
+Undo history starts again. A save adds a revision and keeps earlier revisions.
+If another tab changed the same draft, Studio keeps your next edit in a separate draft.
+If the design changed again before you saved, reopen the draft and compare it again.
+
+### Storage and cleanup
+
+Each draft can hold up to 32 KiB of sketch data. Browser storage limits also apply.
+Use HTTPS or localhost with Web Crypto, Web Locks and site storage enabled.
+Studio encrypts drafts for your account and workspace. A local installation without sign-in has one shared maker.
+Drafts exclude model files, credentials and conversations. They stay on this device.
+
+To remove one draft, select **Discard** and approve the removal. A successful save removes the matching draft.
+Signing out of Studio clears your drafts in this browser for this workspace. Session expiry alone keeps them.
+Clearing site data, closing a private browsing session or losing the workspace key can also remove access.
+Keep important work in saved revisions.
 
 ## Link profiles
 

@@ -39,6 +39,7 @@ The plate and both holes share one thickness. As you change it, the holes still 
 | Start with | Next step |
 | --- | --- |
 | A sketch | [Edit the solid](docs/design-workspace.md#model-a-part-interactively) and link dimensions across features. |
+| An interrupted edit | [Recover a sketch draft](docs/design-workspace.md#recover-a-sketch-draft) in the same browser. Compare it with the latest revision before you restore it. |
 | Hole spacing and edge margins | [Size a plate, flange or tray](docs/design-workspace.md#size-a-mechanical-part) without an AI provider. |
 | Measurements in a note | [Match each size to a template](docs/design-workspace.md#match-measurements) and check the changes before you apply them. |
 | A suggestion from your own assistant | [Review a dimension change](docs/design-workspace.md#review-an-external-draft) before you save a revision. |

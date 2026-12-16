@@ -78,7 +78,27 @@
 #cad .cad-row label { display:flex; align-items:center; }
 #cad .cad-bar { position:sticky; top:0; z-index:1; padding:14px 18px; background:#161d27; border-bottom:1px solid #303a47; }
 #cad .cad-bar:last-child { top:auto; bottom:0; border:0; border-top:1px solid #303a47; }
-#cadName, #cadMessage { flex:1 1 160px; }
+#cadName, .cad-feedback { flex:1 1 160px; }
+.cad-feedback { display:grid; gap:2px; }
+#cadDraftTime { font-size:12px; color:#99f6e4; }
+#cadDraftTime.failed, #recoveryStatus, #recoveryDialog .caution { color:#fcd596; }
+#recoveryNotice { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:0 0 14px; }
+#recoveryNotice #recoveryOpen { background:#e4f4ff; border-color:#93c6ec; color:#164768; }
+#recoveryWarning { font-size:14px; color:#92400e; }
+#recoveryDialog header { position:sticky; top:0; }
+.recovery-body { padding:0 20px 18px; }
+.recovery-body article { padding:16px 0; border-top:1px solid #384451; }
+.recovery-body h3 { margin:0 0 5px; color:#edf0f5; font-size:16px; }
+.recovery-body article p { margin:0 0 10px; font-size:13px; }
+.recovery-body table { font-size:13px; margin-bottom:12px; }
+.recovery-body th:first-child { width:42%; }
+.recovery-body .comparison { max-height:42dvh; overflow:auto; }
+.recovery-body thead { position:sticky; top:0; background:#14171f; }
+.recovery-body td:last-child { background:#132937; color:#bae6fd; }
+.recovery-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+#recoveryDialog .recovery-actions button { padding-inline:9px; }
+#recoveryDialog .restore { background:#38bdf8; color:#0e1014; font-weight:600; }
+#recoveryDialog .recovery-actions button:last-child { margin-left:auto; color:#fecaca; background:transparent; }
 #cad #cadSave { color:#07141d; background:#38bdf8; border-color:#38bdf8; font-weight:650; }
 #cad #cadSave:disabled { color:#a0b1c1; background:#202d3d; border-color:#3b485b; cursor:default; }
 .cad-grid { display:grid; grid-template-columns:216px minmax(0,1fr) 284px; }
@@ -151,7 +171,7 @@
 }
 #cadSize3d { bottom:10px; }
 .cad-reading { top:10px; }
-#cad #cadRefresh3d { pointer-events:auto; margin:4px; }
+#cad .cad-reading button { pointer-events:auto; margin:4px; }
 .cad-depth { padding:10px; border-block:1px solid #304054; }
 #cad #cadGrip { cursor:ew-resize; touch-action:none; flex:1; font:13px ui-monospace,monospace; color:#bae6fd; }
 #cad #cadGrip::before { content:'↔  '; }

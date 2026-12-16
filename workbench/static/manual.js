@@ -47,7 +47,7 @@ function sketchRequestId() {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function createManualEditor(svg, save, suggest) {
+function createManualEditor(svg, save, suggest, recovery) {
   const el = id => document.getElementById('cad' + id);
   const dialog = el(''), sketch = el('Sketch'), message = el('Message');
   const solid=createSolidView(el, (status, error='') => {
@@ -106,6 +106,12 @@ function createManualEditor(svg, save, suggest) {
   }
 
   let state, key, bounds, undo = [], redo = [], scale = 4, parts, saving = false, retry;
+  let paused = false;
+  function edited() {
+    paused=false;
+    el('ResumePreview').hidden=true;
+    recovery.changed(state.design);
+  }
   const current = () => state.design.features[state.index];
   const value = input => sketchValue(input,state.design);
   const parse = text => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(text) : text.trim();
@@ -116,6 +122,7 @@ function createManualEditor(svg, save, suggest) {
     if (undo.length > 80) undo.shift();
     redo = [];
     action();
+    edited();
     message.textContent = 'Unsaved changes';
     if (redraw) render();
     else draw();
@@ -124,6 +131,7 @@ function createManualEditor(svg, save, suggest) {
     if (gesture || !from.length) return;
     to.push(state);
     state = from.pop();
+    edited();
     message.textContent = 'Review your changes before saving.';
     render();
   }
@@ -135,11 +143,21 @@ function createManualEditor(svg, save, suggest) {
     solid.close();
   };
   dialog.oncancel = event => { if (saving) event.preventDefault(); };
-  el('Name').onchange = e => change(()=>state.design.name=e.target.value,false);
-  el('Variant').onchange=e=>change(()=>{
-    const name=e.target.value.trim();
+  // Capture the last keystroke even if the user reloads before leaving a field.
+  function textEdit(control, set) {
+    let editing=false;
+    control.onblur=()=>editing=false;
+    control.oninput=()=>{
+      if (editing) { set(); edited(); message.textContent='Unsaved changes'; draw(); }
+      else change(set,false);
+      editing=true;
+    };
+  }
+  textEdit(el('Name'),()=>state.design.name=el('Name').value);
+  textEdit(el('Variant'),()=>{
+    const name=el('Variant').value.trim();
     if(name) state.design.variant=name;else delete state.design.variant;
-  },false);
+  });
   el('Insert').onclick=()=>{
     const plane=current().plane;
     const feature={
@@ -204,7 +222,8 @@ function createManualEditor(svg, save, suggest) {
     const control=document.createElement(choices?'select':'input');
     if (choices) for (const [name,v] of choices) control.add(new Option(name,v));
     control.value=initial;
-    control.onchange=()=>change(()=>set(choices?control.value:parse(control.value)),Boolean(choices));
+    if (choices) control.onchange=()=>change(()=>set(control.value));
+    else textEdit(control,()=>set(parse(control.value)));
     wrap.append(control);
     parent.append(wrap);
     return control;
@@ -318,16 +337,8 @@ function createManualEditor(svg, save, suggest) {
       input.min='0.01';input.max='1000';input.step='any';
       input.value=design.variables[key];
       input.inputMode='decimal';
-      // All keystrokes in one edit share one Undo entry.
-      let editing=false;
-      input.onblur=()=>editing=false;
-      input.oninput=()=>{
-        const set=()=>design.variables[key]=input.value==='' ? '' : input.valueAsNumber;
-        if (editing) { set();message.textContent='Unsaved changes'; }
-        else change(set,false);
-        editing=true;
-        frame();
-      };
+      textEdit(input,()=>design.variables[key]=input.value==='' ? '' : input.valueAsNumber);
+      input.addEventListener('input',frame);
       wrap.append(input);
       el('Inputs').append(wrap);
     }
@@ -408,7 +419,13 @@ function createManualEditor(svg, save, suggest) {
   el('Fit').onclick=frame;
   el('In').onclick=()=>{scale=Math.min(200,scale*1.5);draw();};
   el('Out').onclick=()=>{scale=Math.max(.05,scale/1.5);draw();};
+  el('ResumePreview').onclick=()=>{
+    paused=false;
+    el('ResumePreview').hidden=true;
+    preview();
+  };
   function preview() {
+    if (paused) return;
     const f=current();
     let x=value(f.x), y=value(f.y);
     if(f.shape==='polygon' && f.points.length) {
@@ -659,7 +676,10 @@ function createManualEditor(svg, save, suggest) {
     dialog.querySelector('.cad-bar').inert=true;
     message.textContent='Building and inspecting with local SolidCraft…';
     try {
+      await recovery.verify();
+      el('Login').hidden=true;
       await save(state.design,retry.id);
+      await recovery.saved();
       key=null;
       dialog.close();
     } catch(error) {
@@ -672,26 +692,42 @@ function createManualEditor(svg, save, suggest) {
       dialog.querySelector('.cad-bar').inert=false;
     }
   };
-  return {bind(id) { key=id; }, open(design,id,source) {
-    bounds=source;
-    if (key!==id) {
-      key=id; undo=[];redo=[];retry=null;
-      el('Template').value='plate';
-      state={design:design?structuredClone(design):template('plate'),index:0};
-      message.textContent='Local SolidCraft · one solid per revision';
-      render();frame();
+  return {
+    detach(id) {
+      if (!dialog.open && recovery.detach(id)) key=null;
+    },
+    bind(id) {
+      key=id;
+      recovery.changed(state.design);
+    },
+    open(design,id,source,record) {
+      bounds=source;
+      el('Login').hidden=true;
+      if (key!==id || record) {
+        recovery.begin(record);
+        paused=Boolean(record);
+        el('ResumePreview').hidden=!paused;
+        el('Problem').textContent='';
+        el('Save').disabled=false;
+        key=id; undo=[];redo=[];retry=null;
+        el('Template').value='plate';
+        state={design:design?structuredClone(design):template('plate'),index:0};
+        message.textContent=paused?'Draft restored · edit to preview':'Local SolidCraft · one solid per revision';
+        render();frame();
+      }
+      dialog.showModal();
+      if (paused) el('PreviewStatus').textContent='Preview paused';
+      dialog.scrollTop=0;
+      loadCatalog();
+      preview();
+      if(!parts) {
+        el('Pocket').disabled=true;
+        fetch('/hardware.json').then(r=>r.json()).then(data=>{
+          parts=data;
+          el('Part').replaceChildren(...parts.map(([name],i)=>new Option(name,i)));
+          partInfo();
+        }).catch(()=>{el('Size').textContent='Hardware list unavailable. Enter the dimensions manually.';});
+      }
     }
-    dialog.showModal();
-    dialog.scrollTop=0;
-    loadCatalog();
-    preview();
-    if(!parts) {
-      el('Pocket').disabled=true;
-      fetch('/hardware.json').then(r=>r.json()).then(data=>{
-        parts=data;
-        el('Part').replaceChildren(...parts.map(([name],i)=>new Option(name,i)));
-        partInfo();
-      }).catch(()=>{el('Size').textContent='Hardware list unavailable. Enter the dimensions manually.';});
-    }
-  }};
+  };
 }
