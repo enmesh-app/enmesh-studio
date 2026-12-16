@@ -47,7 +47,7 @@ function sketchRequestId() {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function createManualEditor(svg, save) {
+function createManualEditor(svg, save, suggest) {
   const el = id => document.getElementById('cad' + id);
   const dialog = el(''), sketch = el('Sketch'), message = el('Message');
   const solid=createSolidView(el, (status, error='') => {
@@ -295,9 +295,18 @@ function createManualEditor(svg, save) {
     el('Source').replaceChildren(...sources);
     el('Relate').disabled=!sources.length;
   }
+  el('Suggest').onclick=()=>{
+    const design=state.design;
+    suggest(design,catalog[design.template],inputs=>{
+      if (state.design!==design) return;
+      change(()=>design.variables=inputs);
+      frame();
+    });
+  };
   function parameters(design) {
     el('Inputs').replaceChildren();
     const spec=catalog?.[design.template];
+    el('Suggest').disabled=!spec;
     el('PatternName').textContent=spec?.name || design.name;
     el('PatternHint').textContent=spec?.hint || 'Loading template dimensions…';
     if (!spec) return;

@@ -13,6 +13,8 @@ from urllib.error import HTTPError
 
 from workbench import adviser, pipeline, providers
 from workbench.cad_worker.solidcraft import _clean_env
+from workbench.mechanical import TEMPLATES
+from workbench.suggestions import suggest
 
 QUESTION = {"kind": "question", "message": "How tall?", "program": "", "checks": [], "design_brief": ""}
 PROVIDERS = {
@@ -51,6 +53,37 @@ def reply(provider, answer, limit=False):
 
 
 class ProviderTests(unittest.TestCase):
+    @patch("workbench.providers._opener.open")
+    def test_template_request_shares_only_note_and_fields_with_selected_provider(self, remote):
+        detail = dict(template="flange-v1", note="Make the bore 15 mm")
+        current = {k: v[1] for k, v in TEMPLATES["flange-v1"]["inputs"].items()}
+        current["Hub"] = 32.125
+        prompt = suggest(dict(detail, mode="prompt"))["prompt"]
+        result = json.loads(prompt.rsplit("other fields: ", 1)[1])
+        result["fields"] = ["Bore"]
+        for name, (url, _) in PROVIDERS.items():
+            env = dict(configuration(name), OPENAI_COMPATIBLE_DISABLE_THINKING="1")
+            with self.subTest(provider=name), patch.dict(os.environ, env, clear=True):
+                remote.return_value = reply(name, result)
+                reviewed = suggest(dict(detail, mode="ask", provider=name, model="fixture", inputs=current))
+                self.assertEqual(reviewed["inputs"], dict(current, Bore=15))
+                req = remote.call_args.args[0]
+                self.assertEqual(req.full_url, url)
+                body = json.loads(req.data)
+                self.assertIn(detail["note"], req.data.decode())
+                for private in ("32.125", "features", "key-", "Spacing+2*Margin"):
+                    self.assertNotIn(private, req.data.decode())
+                if name in ("openai-compatible", "ollama"):
+                    self.assertEqual(body["temperature"], 0)
+                    schema = body["response_format"]["json_schema"]["schema"]
+                    self.assertEqual(schema["properties"]["fields"]["maxItems"], 1)
+                    self.assertNotIn("Floor", schema["properties"]["fields"]["items"]["enum"])
+                if name == "openai-compatible":
+                    self.assertEqual(body["chat_template_kwargs"], {"enable_thinking": False})
+                else:
+                    self.assertNotIn("chat_template_kwargs", body)
+        self.assertEqual(remote.call_count, len(PROVIDERS))
+
     @patch("workbench.providers._opener.open")
     def test_planner_uses_only_selected_key_and_schema(self, remote):
         for name, (url, header) in PROVIDERS.items():

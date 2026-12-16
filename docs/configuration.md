@@ -220,6 +220,11 @@ Use the model ID without a `models/` prefix for Gemini.
 For Ollama or a compatible server, include the API version in the base URL. Studio appends `/chat/completions`.
 Use HTTPS for remote servers. Studio also accepts HTTP on loopback. In a container, loopback points to the container itself.
 
+[Match measurements](design-workspace.md#match-measurements) needs only text and a JSON schema.
+When a maker selects **Ask assistant**, Studio sends the note and template fields. It excludes the sketch, renders and message history.
+For a compatible server that accepts `chat_template_kwargs.enable_thinking`, set `OPENAI_COMPATIBLE_DISABLE_THINKING=1` to turn off thinking for these requests.
+Leave this variable unset for other servers. You can also copy a prompt to your own app without a server key.
+
 For example, start Ollama with a local vision model. In the terminal that starts Studio, set these variables.
 Replace `your-model-tag` with the installed model tag.
 

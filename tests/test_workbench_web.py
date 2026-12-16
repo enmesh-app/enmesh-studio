@@ -367,6 +367,28 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertIsNone(self.server.projects.latest_run(pid))
         self.worker.build.assert_not_called()
 
+    def test_suggestions_create_no_project_and_limit_only_remote_requests(self):
+        def post(**body):
+            return self.request("POST", "/api/manual/suggestions", headers={"Content-Type": "application/json"},
+                                body=json.dumps(body).encode())
+
+        detail = dict(template="window-v1", note="Spacing X 80 mm")
+        with self.server.suggestion_slot:
+            self.assertEqual(post(mode="ask", **detail)[0], 409)
+            status, data = post(mode="prompt", **detail)
+            self.assertEqual(status, 200)
+        reply = json.loads(data["prompt"].rsplit("other fields: ", 1)[1])
+        reply["fields"] = ["SpacingX"]
+        catalog = self.request("GET", "/api/manual/templates")[1]
+        inputs = {key: v[1] for key, v in catalog["window-v1"]["inputs"].items()}
+        self.assertEqual(post(mode="ask", **detail)[0], 400)
+        self.assertFalse(self.server.suggestion_slot.locked())
+        status, data = post(mode="review", inputs=inputs, reply=json.dumps(reply), **detail)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["size_mm"], [96, 44, 6])
+        self.worker.build.assert_not_called()
+        self.assertEqual(self.server.projects.list(), [])
+
     def test_manual_preview_uses_only_local_geometry_and_creates_no_project(self):
         route = "/api/manual/preview"
         headers = {"Content-Type": "application/json"}
@@ -851,6 +873,8 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertEqual(self.request("POST", runs, headers=headers, body=b"{}")[0], 403)
         self.assertEqual(self.request("POST", "/api/manual/preview", headers=headers, body=b"{}")[0], 403)
         self.assertEqual(self.request("POST", "/api/manual/preview", body=b"{}")[0], 401)
+        self.assertEqual(self.request("POST", "/api/manual/suggestions", headers=headers, body=b"{}")[0], 403)
+        self.assertEqual(self.request("POST", "/api/manual/suggestions", body=b"{}")[0], 401)
         drafts = f"/api/projects/{project_id}/drafts/review"
         self.assertEqual(self.request("POST", drafts, headers=headers, body=b"{}")[0], 403)
         self.assertEqual(self.request("POST", drafts, body=b"{}")[0], 401)
