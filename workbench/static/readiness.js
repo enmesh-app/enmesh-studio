@@ -123,7 +123,8 @@ function createFitReview(request, prepare) {
 // Keep the report in Studio until the maker selects a destination in Hub.
 // Bind each request to one tab. A second send cancels the earlier one.
 let cancelReviewSend;
-function sendReview(origin, job, decision, request, note) {
+function sendReview(configuredOrigin, job, decision, request, note) {
+  const origin = new URL(configuredOrigin).origin;
   cancelReviewSend?.();
   const id = crypto.randomUUID();
   const hub = window.open(origin + '/?tab=model-sets#studio-review=' + id, '_blank');
