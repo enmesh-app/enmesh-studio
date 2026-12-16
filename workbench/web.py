@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import hmac
 import ipaddress
 import json
 import math
@@ -408,6 +409,21 @@ class JobStore:
                     pass
 
 
+def _recovery_seed(directory: Path) -> bytes | None:
+    """Keep browser drafts readable across restarts of this workspace only."""
+    path = directory / ".sketch-recovery"
+    try:
+        if not path.exists():
+            # JobStore holds the exclusive lock for this data directory.
+            with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as stream:
+                stream.write(os.urandom(32))
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+            seed = stream.read(33)
+        return seed if len(seed) == 32 else None
+    except OSError:
+        return None  # A storage fault must not disable the editor.
+
+
 class LocalServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], store: JobStore, *, public_origin=None, trusted_proxy=None, local_edit=False):
         if public_origin or trusted_proxy or not ipaddress.ip_address(address[0]).is_loopback:
@@ -463,6 +479,7 @@ class LocalServer(ThreadingHTTPServer):
         super().__init__(address, LocalHandler)
         self.store = store
         self.preview_slot = threading.Lock()
+        self.recovery_seed = _recovery_seed(store.data_dir)
         self.suggestion_slot = threading.Lock()
         self.review_slot = threading.Lock()
         self.projects = ProjectStore(store.data_dir, store.solidcraft)
@@ -530,6 +547,18 @@ class LocalHandler(BaseHTTPRequestHandler):
             return "maker"
         session = cookie_value(self.headers.get("Cookie", ""), SESSION_COOKIE)
         return self.server.auth.role(session)
+
+    def _sketch_key(self) -> str | None:
+        seed, auth = self.server.recovery_seed, self.server.auth
+        if not seed:
+            return None
+        identity = ["local"]
+        if auth:
+            subject = auth.subject(cookie_value(self.headers.get("Cookie", ""), SESSION_COOKIE))
+            identity = [auth.issuer, auth.client_id, subject]
+            if not all(isinstance(field, str) and field for field in identity):
+                return None
+        return hmac.digest(seed, json.dumps(identity).encode(), "sha256").hex()
 
     def _desktop_owner(self) -> str | None:
         if not self.server.desktop or self._role() != "maker":
@@ -607,7 +636,7 @@ class LocalHandler(BaseHTTPRequestHandler):
         if path == "/":
             html = STATIC_HTML.read_text(encoding="utf-8").replace("__APP_NAME__", APP_NAME)
             self._response(200, html.encode(), "text/html; charset=utf-8")
-        elif path in ("/manual.js", "/draft.js", "/suggestions.js", "/readiness.js", "/solid-view.js",
+        elif path in ("/manual.js", "/draft.js", "/suggestions.js", "/recovery.js", "/readiness.js", "/solid-view.js",
                       "/manual.css", "/hardware.json"):
             content_type = {".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
             asset = STATIC_HTML.with_name(path[1:])
@@ -616,6 +645,8 @@ class LocalHandler(BaseHTTPRequestHandler):
             self._json(200, TEMPLATES)
         elif path == "/api/session":
             session = {"role": self._role(), "oidc": self.server.auth is not None}
+            if session["role"] == "maker":
+                session["sketch_key"] = self._sketch_key()
             if self._desktop_owner() is not None:
                 session["desktop"] = self.server.desktop_url
             if self.server.enmesh_hub is not None:

@@ -87,6 +87,10 @@ Pass `--solidcraft /path/to/solidcraft-cli` or set `STUDIO_SOLIDCRAFT_BIN` to ov
 
 Keep `--data-dir` outside the repository and include it in backups. It stores saved printer profiles, revisions, and job snapshots. Requests to `/health` return service health.
 
+Protect the hidden `.sketch-recovery` file in this directory. Studio uses it to derive a separate browser encryption key for each maker.
+Keep this file in private backups. If you lose it or change the login issuer or client ID, existing [sketch drafts](design-workspace.md#recover-a-sketch-draft) become unreadable.
+The drafts themselves stay in the browser. Server backups contain saved revisions.
+
 ## Local slicers
 
 Add one or both slicers to the server command.

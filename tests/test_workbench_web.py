@@ -749,6 +749,35 @@ class WebMilestoneTests(unittest.TestCase):
         self.assertIn("Other", data["external"])
         self.assertNotIn("/missing/private", str(data))
 
+    def test_sketch_keys_follow_the_maker_and_workspace_across_sessions(self):
+        from workbench.web import _recovery_seed
+        def session():
+            return self.request("GET", "/api/session")[1]
+
+        local = session()["sketch_key"]
+        self.assertEqual(len(local), 64)
+        self.assertEqual(_recovery_seed(self.store.data_dir), self.server.recovery_seed)
+        self.assertEqual((self.store.data_dir / ".sketch-recovery").stat().st_mode & 0o777, 0o600)
+        self.server.auth = auth = Mock(issuer="https://issuer.example", client_id="studio")
+        auth.role.return_value = "maker"
+        auth.subject.return_value = "one"
+        first = session()["sketch_key"]
+        self.assertNotEqual(first, local)
+        auth.subject.return_value = "two"
+        self.assertNotEqual(first, session()["sketch_key"])
+        auth.subject.return_value = "one"
+        self.assertEqual(first, session()["sketch_key"])
+        auth.issuer = "https://another.example"
+        self.assertNotEqual(first, session()["sketch_key"])
+        auth.issuer = "https://issuer.example"
+        self.server.recovery_seed = _recovery_seed(self.root)
+        self.assertNotEqual(first, session()["sketch_key"])
+        auth.role.return_value = "viewer"
+        self.assertNotIn("sketch_key", session())
+        auth.role.return_value = "maker"
+        self.server.recovery_seed = None
+        self.assertIsNone(session()["sketch_key"])
+
     def test_browser_revision_edit_is_available_to_each_maker(self):
         self.assertEqual(self.request("GET", "/api/session")[1]["desktop"], "local")
         self.assertEqual(self.request("GET", "/api/desktop-sessions/active"), (200, {"edit": None}))

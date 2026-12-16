@@ -10,6 +10,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from functools import partial
 from playwright.sync_api import expect, sync_playwright
+from ui_recovery import check_recovery
 
 PAGE = Path(__file__).resolve().parents[1] / 'workbench/static/index.html'
 sys.path.insert(0, str(PAGE.parents[2]))
@@ -802,6 +803,7 @@ with sync_playwright() as playwright:
     assert not local_failures, local_failures
     local_edit.close()
 
+    check_recovery(browser, f'http://127.0.0.1:{server.server_port}/index.html', respond)
     session_role[0] = 'viewer'
     viewer = browser.new_page(viewport={'width': 1024, 'height': 768})
     viewer.route('**/api/**', respond)
