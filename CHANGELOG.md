@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.4](https://github.com/enmesh-app/enmesh-studio/compare/v0.1.3...v0.1.4) (2026-12-16)
+
+
+### Features
+
+* **cad:** review a dimension draft before saving a revision ([#71](https://github.com/enmesh-app/enmesh-studio/issues/71)) ([5d9d186](https://github.com/enmesh-app/enmesh-studio/commit/5d9d18667989b2da3d4170eef389f46cf0a1841c)), refs [#68](https://github.com/enmesh-app/enmesh-studio/issues/68)
+* **cad:** review measurement matches before editing a template ([#79](https://github.com/enmesh-app/enmesh-studio/issues/79)) ([53e5452](https://github.com/enmesh-app/enmesh-studio/commit/53e5452724823531484c366d3304123761f7bfd3)), refs [#76](https://github.com/enmesh-app/enmesh-studio/issues/76)
+* **cad:** size mechanical templates from hole spacing and margins ([#78](https://github.com/enmesh-app/enmesh-studio/issues/78)) ([dd61ec5](https://github.com/enmesh-app/enmesh-studio/commit/dd61ec50a2cd0a5ba821239c469f842f6967f4c7)), refs [#75](https://github.com/enmesh-app/enmesh-studio/issues/75)
+* **studio:** recover unsaved sketches after a reload or project switch ([#80](https://github.com/enmesh-app/enmesh-studio/issues/80)) ([875c7c3](https://github.com/enmesh-app/enmesh-studio/commit/875c7c344266ba27bb9c75f58a3d1b3666b5a2fc)), refs [#62](https://github.com/enmesh-app/enmesh-studio/issues/62)
+* **studio:** send a verified slice review to Hub ([#81](https://github.com/enmesh-app/enmesh-studio/issues/81)) ([ea57f21](https://github.com/enmesh-app/enmesh-studio/commit/ea57f21023e59e465dbbb8b53a91484febc79393)), refs [#63](https://github.com/enmesh-app/enmesh-studio/issues/63)
+
+
+### Bug Fixes
+
+* **cad:** preserve named dimensions in assisted edits and check live providers ([#69](https://github.com/enmesh-app/enmesh-studio/issues/69)) ([62316e6](https://github.com/enmesh-app/enmesh-studio/commit/62316e6a0fe9f855d04b4296776fc6127aa90958)), refs [#67](https://github.com/enmesh-app/enmesh-studio/issues/67)
+* **cad:** verify maker targets and keep preview timeouts from blocking saves ([#77](https://github.com/enmesh-app/enmesh-studio/issues/77)) ([d693385](https://github.com/enmesh-app/enmesh-studio/commit/d6933853b0b42567f76b7251734813ba6a07ea83)), refs [#73](https://github.com/enmesh-app/enmesh-studio/issues/73) [#74](https://github.com/enmesh-app/enmesh-studio/issues/74)
+* **ui:** simplify revision controls below the model preview ([#72](https://github.com/enmesh-app/enmesh-studio/issues/72)) ([3bd4b92](https://github.com/enmesh-app/enmesh-studio/commit/3bd4b922d13e711ab379713bd6b4f8098043d3ef))
+
 ## [0.1.3](https://github.com/enmesh-app/enmesh-studio/compare/v0.1.2...v0.1.3) (2026-12-15)
 
 
