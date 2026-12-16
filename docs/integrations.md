@@ -23,6 +23,17 @@ Use the same ID for a retry.
 A helper can also close a session with `closed.json`.
 The marker must contain version 1 and the session ID in `session_id`.
 
+## Connect review tabs
+
+To [send a slice review](design-workspace.md#record-a-slice-review-in-hub), use the browser addresses of both services.
+Set `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` in Studio to the Hub address, such as `https://hub.example.org`.
+Set `ENMESH_STUDIO_URL` in Hub to the Studio address, such as `https://studio.example.org`.
+If the address uses a custom port, include it. Omit paths and trailing slashes. Use HTTPS or local loopback HTTP.
+Restart both services. Allow Studio to open a Hub tab in the same browser.
+
+Only makers can send reviews. Hub uses your own sign-in to list workspaces where you can make changes.
+You need no API key for reviews. The upload settings below apply to design files.
+
 ## Save a Revision to Enmesh Hub
 
 Upload SolidCraft source documents, STEP interchange files, STL meshes, CAD program timelines, measurements, review checks, and optional G-code natively over `POST /api/v1/ingest/revisions`:

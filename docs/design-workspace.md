@@ -425,19 +425,32 @@ A temporary import has no saved revision for a review.
 
 ## Record a slice review in Hub
 
-1. Prepare a slice from a saved revision.
-2. Read the findings in Job review.
-3. Choose Reviewed or Needs changes.
-4. Select Export review for Hub.
-5. Open your named build in Hub.
-6. Open Studio reviews and choose the JSON file.
-7. Compare the revision, variant, profile and file identifiers with Studio.
-8. Name the part or choose its previous name.
-9. Link the review or accept the change.
+Prepare a slice from a saved revision. Read the findings in Job review.
+Choose **Reviewed** or **Needs changes**.
 
-The file contains identifiers and review details.
-It contains no model or G-code.
-Studio compares the saved model and G-code with their recorded hashes before export.
-Hub treats the file as a manual record.
-The review leaves previous prints and assembly progress unchanged.
-It sends no job to a printer.
+### Send the review directly
+
+1. Select **Send review to Hub**. Keep Studio open.
+2. In the new Hub tab, sign in and choose the workspace, project, named build and part.
+3. Within five minutes, select **Compare review**.
+   Studio checks the saved model and slice against their recorded hashes.
+   Only the review details go to Hub. The model, G-code and credentials stay in their original locations.
+4. Compare the incoming review with the current one. If you linked an external slice by hand, check the part, material and printer.
+   If Studio has a newer revision, prepare and review its slice first.
+5. Select **Accept review** to open the build. To leave it unchanged, select **Decline**.
+
+If the save result is unclear, select **Retry**. Hub keeps one copy.
+Under **Studio reviews**, open **Review history** to return to the saved revision.
+The review leaves earlier prints, progress and stock unchanged. It never approves, queues or starts a print.
+
+### Use a file
+
+If you do not see **Send review to Hub**, [connect the sites](integrations.md#connect-review-tabs) or use a file.
+If the browser blocks the new tab or you lose the connection, the file also works.
+
+1. Select **Export review for Hub**.
+2. Open the named build in Hub. Under **Studio reviews**, choose the JSON file.
+3. Compare the revision, variant, profile and file identifiers with Studio.
+4. Name the part or choose its previous name. Link the review or accept the change.
+
+Hub treats the file as a manual record. It contains no model or G-code.

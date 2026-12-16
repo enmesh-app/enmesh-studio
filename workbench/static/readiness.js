@@ -120,7 +120,52 @@ function createFitReview(request, prepare) {
   };
 }
 
-function reviewDownload(actions,job,request) {
+// Keep the report in Studio until the maker selects a destination in Hub.
+// Bind each request to one tab. A second send cancels the earlier one.
+let cancelReviewSend;
+function sendReview(origin, job, decision, request, note) {
+  cancelReviewSend?.();
+  const id = crypto.randomUUID();
+  const hub = window.open(origin + '/?tab=model-sets#studio-review=' + id, '_blank');
+  if (!hub) {
+    note.textContent = 'Allow Hub to open a tab or export the review file.';
+    return;
+  }
+  let active = true;
+  const timer = setTimeout(() => {
+    cancel();
+    note.textContent = 'Review request expired. Send it again or export the file.';
+  }, 5 * 60 * 1000);
+  function cancel() {
+    active = false;
+    clearTimeout(timer);
+    window.removeEventListener('message', receive);
+    if (cancelReviewSend === cancel) cancelReviewSend = undefined;
+  }
+  async function receive(event) {
+    if (event.source !== hub || event.origin !== origin || event.data?.id !== id ||
+        event.data.type !== 'enmesh.review.request.v1') return;
+    window.removeEventListener('message', receive);
+    try {
+      const offer = await request('/api/review-export', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({job, decision, handoff:true})});
+      if (!active || hub.closed) return;
+      hub.postMessage({type:'enmesh.review.offer.v1', id, offer}, origin);
+      note.textContent = 'Review sent for comparison. Accept or decline in Hub.';
+    } catch (error) {
+      if (!active) return;
+      if (!hub.closed) hub.postMessage({type:'enmesh.review.failed.v1', id}, origin);
+      note.textContent = error.message;
+    } finally {
+      cancel();
+    }
+  }
+  cancelReviewSend = cancel;
+  window.addEventListener('message', receive);
+  note.textContent = 'Choose a build and part in Hub within five minutes. Only review details will be sent.';
+}
+
+function reviewDownload(actions,job,request,origin) {
   const result=document.createElement('select');
   result.setAttribute('aria-label','Slice review outcome');
   result.add(new Option('Choose an outcome',''));
@@ -128,7 +173,19 @@ function reviewDownload(actions,job,request) {
   result.add(new Option('Needs changes','revise'));
   const button=document.createElement('button'), note=document.createElement('span');
   button.className='secondary';button.textContent='Export review for Hub';button.disabled=true;
-  result.onchange=()=>button.disabled=!result.value;
+  const send = document.createElement('button');
+  send.textContent = 'Send review to Hub';
+  send.type = 'button';
+  send.className = 'secondary';
+  note.className = 'hint';
+  note.setAttribute('role','status');
+  send.disabled = true;
+  send.onclick = () => sendReview(origin, job.id, result.value, request, note);
+  result.onchange = () => {
+    cancelReviewSend?.();
+    note.textContent = '';
+    button.disabled = send.disabled = !result.value;
+  };
   button.onclick=async()=>{
     button.disabled=result.disabled=true;
     try{
@@ -141,5 +198,12 @@ function reviewDownload(actions,job,request) {
     }catch(error){note.textContent=error.message;}
     finally{button.disabled=result.disabled=false;}
   };
-  actions.append(result,button,note);
+  actions.append(result);
+  if (origin) {
+    const destination = document.createElement('span');
+    destination.className = 'hint';
+    destination.textContent = 'Choose a build at ' + origin + '. Only review details can transfer.';
+    actions.append(send, destination);
+  }
+  actions.append(button, note);
 }

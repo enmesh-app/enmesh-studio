@@ -2,7 +2,9 @@
 
 import hashlib
 import http.client
+import io
 import json
+import os
 import tempfile
 import threading
 import time
@@ -60,6 +62,44 @@ class WebMilestoneTests(unittest.TestCase):
                 return job
             time.sleep(0.01)
         self.fail(f"Job did not reach {status}")
+
+    def test_review_handoff_keeps_file_export_and_detects_changed_gcode(self):
+        env = {"STUDIO_ENMESH_HUB_PUBLIC_ORIGIN": "https://hub.example.org",
+               "STUDIO_ENMESH_HUB_ORIGIN": "", "STUDIO_ENMESH_HUB_TOKEN_FILE": ""}
+        with patch.dict(os.environ, env), LocalServer(("127.0.0.1", 0), self.store) as configured:
+            self.assertIsNone(configured.enmesh_hub)
+            self.server.review_origin = configured.review_origin
+        self.assertEqual(self.request("GET", "/api/session")[1]["review_origin"], env["STUDIO_ENMESH_HUB_PUBLIC_ORIGIN"])
+        project, revision = "a"*32, "b"*32
+        source, code = b"test part", b";sample\nM104 S202\nG1 X2 E0.5\n"
+        job = self.store.import_gcode(io.BytesIO(code), len(code), "UltiMaker Cura", source,
+                                     {"project_id": project, "revision_id": revision})
+        data = {"job": job["id"], "decision": "reviewed"}
+
+        def send(**extra):
+            return self.request("POST", "/api/review-export", body=json.dumps({**data, **extra}),
+                                headers={"Content-Type": "application/json"})
+
+        with patch.object(LocalHandler, "_role", return_value="viewer"):
+            self.assertNotIn("review_origin", self.request("GET", "/api/session")[1])
+            self.assertEqual(send(handoff=True)[0], 403)
+        saved = {"source_sha256": hashlib.sha256(source).hexdigest(), "original_name": "Foot"}
+        with patch.object(self.server.projects, "revision", return_value=(saved, None)), \
+                patch.object(self.server.projects, "model_bytes", return_value=source), \
+                patch.object(self.server.projects, "get", return_value={"revisions": [{"id": "c"*32}]}):
+            status, record = send()
+            self.assertEqual(status, 200)
+            self.assertEqual(set(record), {"format", "project", "revision", "job", "name", "variant",
+                                          "sha256", "gcode", "profile", "decision", "findings"})
+            self.assertEqual(record["revision"], revision)
+            self.assertEqual(record["gcode"], hashlib.sha256(code).hexdigest())
+            self.assertEqual(send(handoff=True), (200, {"manual": True, "latest": "c"*32, "review": record}))
+            self.server.review_origin = None
+            self.assertEqual(send(handoff=True)[0], 400)
+            self.assertEqual(send(), (200, record))
+            self.server.review_origin = "https://hub.example.org"
+            (self.store.job_path(job["id"]) / "output.gcode").write_bytes(b"changed")
+            self.assertEqual(send(handoff=True)[0], 400)
 
     def test_external_review_without_a_local_slicer(self):
         self.store.orca = None
