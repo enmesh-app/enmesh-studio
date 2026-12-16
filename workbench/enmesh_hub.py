@@ -33,7 +33,7 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _origin(value: str, *, allow_loopback: bool = True) -> str:
+def hub_origin(value: str, *, allow_loopback: bool = True) -> str:
     parsed = urlsplit(value)
     loopback = allow_loopback and parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost")
     if (
@@ -57,8 +57,8 @@ class EnmeshHub:
         *,
         opener=None,
     ):
-        self.origin = _origin(origin)
-        self.public_origin = _origin(public_origin or origin)
+        self.origin = hub_origin(origin)
+        self.public_origin = hub_origin(public_origin or origin)
         self.token_file = Path(token_file)
         self.opener = opener if opener is not None else build_opener(_NoRedirect())
 

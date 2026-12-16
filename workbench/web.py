@@ -25,7 +25,7 @@ from .auth import FLOW_COOKIE, SESSION_COOKIE, SESSION_SECONDS, OIDCAuth, cookie
 from .cad_worker import SUPPORTED_DOCUMENT_SUFFIXES, CadWorkerError
 from .cad_worker.solidcraft import resolve_solidcraft_command
 from .desktop_exchange import DesktopExchange
-from .enmesh_hub import EnmeshHub, EnmeshHubError, EnmeshHubRejected
+from .enmesh_hub import EnmeshHub, EnmeshHubError, EnmeshHubRejected, hub_origin as validate_hub_origin
 from .manyfold import Manyfold, ManyfoldError
 from .manual import FeatureError, build_manual
 from .mechanical import TEMPLATES
@@ -450,9 +450,12 @@ class LocalServer(ThreadingHTTPServer):
         hub_origin = os.environ.get("STUDIO_ENMESH_HUB_ORIGIN")
         hub_public = os.environ.get("STUDIO_ENMESH_HUB_PUBLIC_ORIGIN")
         hub_token = os.environ.get("STUDIO_ENMESH_HUB_TOKEN_FILE")
-        if any((hub_origin, hub_public, hub_token)) and not (hub_origin and hub_token):
+        if bool(hub_origin) != bool(hub_token):
             raise ValueError("Enmesh Hub needs both its origin and token file.")
         self.enmesh_hub = EnmeshHub(hub_origin, hub_token, hub_public) if hub_origin and hub_token else None
+        # Browser review uses the maker's own Hub session. It needs no upload credential.
+        self.review_origin = validate_hub_origin(hub_public) if hub_public else (
+            self.enmesh_hub.public_origin if self.enmesh_hub else None)
         printbuddy_origin = os.environ.get("STUDIO_PRINTBUDDY_ORIGIN")
         printbuddy_public = os.environ.get("STUDIO_PRINTBUDDY_PUBLIC_ORIGIN")
         printbuddy_token = os.environ.get("STUDIO_PRINTBUDDY_TOKEN_FILE")
@@ -647,6 +650,8 @@ class LocalHandler(BaseHTTPRequestHandler):
             session = {"role": self._role(), "oidc": self.server.auth is not None}
             if session["role"] == "maker":
                 session["sketch_key"] = self._sketch_key()
+                if self.server.review_origin:
+                    session["review_origin"] = self.server.review_origin
             if self._desktop_owner() is not None:
                 session["desktop"] = self.server.desktop_url
             if self.server.enmesh_hub is not None:
@@ -1289,6 +1294,13 @@ class LocalHandler(BaseHTTPRequestHandler):
                         report = preflight(self.server.projects, request)
                     else:
                         report = reviewed_slice(self.server.store, self.server.projects, request)
+                        if request.get("handoff") is True:
+                            if not self.server.review_origin:
+                                raise ValueError("Configure the Hub address or use the file export.")
+                            revisions = self.server.projects.get(report["project"])["revisions"]
+                            job = self.server.store.get(report["job"])
+                            report = {"review": report, "latest": revisions[-1]["id"],
+                                      "manual": job.get("engine") == "external"}
                 finally:
                     self.server.preview_slot.release()
                 self._json(200, report)

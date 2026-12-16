@@ -178,6 +178,30 @@ with sync_playwright() as playwright:
             route.fulfill(json=answer)
     page.route('**/api/**', respond)
     page.goto('http://127.0.0.1:' + str(server.server_port) + '/index.html')
+
+    # WebKit lowercases hostnames and strips the default port on message origins.
+    page.context.route('https://hub.example.org/**', lambda route: route.fulfill(
+        content_type='text/html', body="""<body><script>
+          const id = location.hash.split('=')[1];
+          window.onmessage = e => {
+            if (e.data.id === id && e.data.type === 'enmesh.review.offer.v1')
+              document.body.textContent = e.data.offer.name;
+          };
+          opener.postMessage({type: 'enmesh.review.request.v1', id}, 'http://127.0.0.1:PORT');
+        </script></body>""".replace('PORT', str(server.server_port))))
+    page.evaluate("""() => {
+      const send = document.createElement('button');
+      send.id = 'testReview';
+      send.textContent = 'Send test review';
+      send.onclick = () => sendReview('https://HUB.example.org:443', 'job', 'reviewed',
+        async () => ({name: 'Case'}), send);
+      document.body.prepend(send);
+    }""")
+    with page.expect_popup() as popup:
+        page.locator('#testReview').click()
+    expect(popup.value.locator('body')).to_have_text('Case')
+    popup.value.close()
+    page.locator('#testReview').evaluate('button => button.remove()')
     page.get_by_role('button', name='Settings', exact=True).click()
     dialog = page.get_by_role('dialog')
     expect(dialog).to_be_visible()

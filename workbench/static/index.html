@@ -740,6 +740,7 @@
   const saveManyfold = document.getElementById('saveManyfold');
   const manyfoldModel = document.getElementById('manyfoldModel');
   let enmeshHubConfigured = false;
+  let reviewOrigin = null;
   let manyfoldConfigured = false;
   let printbuddyConfigured = false;
   const printbuddySaves = new Map();
@@ -1822,7 +1823,7 @@
       download.textContent = 'Download G-code';
       download.href = '/api/jobs/' + job.id + '/gcode';
       actions.append(download);
-      if(job.source_revision && canMake) reviewDownload(actions,job,request);
+      if(job.source_revision && canMake) reviewDownload(actions,job,request,reviewOrigin);
       printbuddyAction(actions, job);
       reviewNode.append(actions);
       const artifact = review.artifact || {};
@@ -2354,6 +2355,7 @@
         } catch (_) { /* A maker can reopen the same revision to recover. */ }
       }
       enmeshHubConfigured = session.enmesh_hub === true;
+      reviewOrigin = session.review_origin || null;
       manyfoldConfigured = session.manyfold === true;
       printbuddyConfigured = session.printbuddy === true;
       saveEnmeshHub.classList.toggle('hidden', !canMake || !enmeshHubConfigured);
