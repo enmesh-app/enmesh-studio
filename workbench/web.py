@@ -453,8 +453,9 @@ class LocalServer(ThreadingHTTPServer):
         if bool(hub_origin) != bool(hub_token):
             raise ValueError("Enmesh Hub needs both its origin and token file.")
         self.enmesh_hub = EnmeshHub(hub_origin, hub_token, hub_public) if hub_origin and hub_token else None
-        # Browser review uses the maker's own Hub session. It needs no upload credential.
-        self.review_origin = validate_hub_origin(hub_public) if hub_public else (
+        # Only an explicit browser address is suitable for navigation by viewers.
+        self.hub_public_origin = validate_hub_origin(hub_public) if hub_public else None
+        self.review_origin = self.hub_public_origin or (
             self.enmesh_hub.public_origin if self.enmesh_hub else None)
         printbuddy_origin = os.environ.get("STUDIO_PRINTBUDDY_ORIGIN")
         printbuddy_public = os.environ.get("STUDIO_PRINTBUDDY_PUBLIC_ORIGIN")
@@ -648,6 +649,8 @@ class LocalHandler(BaseHTTPRequestHandler):
             self._json(200, TEMPLATES)
         elif path == "/api/session":
             session = {"role": self._role(), "oidc": self.server.auth is not None}
+            if self.server.hub_public_origin:
+                session["hub_public_origin"] = self.server.hub_public_origin
             if session["role"] == "maker":
                 session["sketch_key"] = self._sketch_key()
                 if self.server.review_origin:

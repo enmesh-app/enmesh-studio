@@ -79,6 +79,8 @@
 #cad .cad-bar { position:sticky; top:0; z-index:1; padding:14px 18px; background:#161d27; border-bottom:1px solid #303a47; }
 #cad .cad-bar:last-child { top:auto; bottom:0; border:0; border-top:1px solid #303a47; }
 #cadName, .cad-feedback { flex:1 1 160px; }
+#cad #sketchHub { padding:9px 7px; color:#5eead4; font-size:14px; text-decoration:none; }
+#cad #sketchHub:hover { text-decoration:underline; }
 .cad-feedback { display:grid; gap:2px; }
 #cadDraftTime { font-size:12px; color:#99f6e4; }
 #cadDraftTime.failed, #recoveryStatus, #recoveryDialog .caution { color:#fcd596; }

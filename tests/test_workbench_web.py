@@ -63,6 +63,22 @@ class WebMilestoneTests(unittest.TestCase):
             time.sleep(0.01)
         self.fail(f"Job did not reach {status}")
 
+    def test_hub_navigation_uses_only_the_public_address_and_needs_no_upload_key(self):
+        env = {"STUDIO_ENMESH_HUB_PUBLIC_ORIGIN": "https://hub.example.org",
+               "STUDIO_ENMESH_HUB_ORIGIN": "", "STUDIO_ENMESH_HUB_TOKEN_FILE": ""}
+        with patch.dict(os.environ, env), LocalServer(("127.0.0.1", 0), self.store) as configured:
+            self.server.hub_public_origin = configured.hub_public_origin
+        self.server.review_origin = "https://internal.example.org"
+        for role in ("maker", "viewer"):
+            with patch.object(LocalHandler, "_role", return_value=role):
+                session = self.request("GET", "/api/session")[1]
+                self.assertEqual(session["hub_public_origin"], "https://hub.example.org")
+                self.assertNotIn("enmesh_hub", session)
+                if role == "viewer":
+                    self.assertNotIn("review_origin", session)
+        self.server.hub_public_origin = None
+        self.assertNotIn("hub_public_origin", self.request("GET", "/api/session")[1])
+
     def test_review_handoff_keeps_file_export_and_detects_changed_gcode(self):
         env = {"STUDIO_ENMESH_HUB_PUBLIC_ORIGIN": "https://hub.example.org",
                "STUDIO_ENMESH_HUB_ORIGIN": "", "STUDIO_ENMESH_HUB_TOKEN_FILE": ""}
