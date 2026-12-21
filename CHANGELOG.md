@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/enmesh-app/enmesh-studio/compare/v0.1.4...v0.1.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* **container:** refresh the Studio runtime and security updates ([#84](https://github.com/enmesh-app/enmesh-studio/issues/84)) ([20b27e6](https://github.com/enmesh-app/enmesh-studio/commit/20b27e63e01c60dd7da0c732be7fe799e8e3e20c))
+
 ## [0.1.4](https://github.com/enmesh-app/enmesh-studio/compare/v0.1.3...v0.1.4) (2026-12-16)
 
 
