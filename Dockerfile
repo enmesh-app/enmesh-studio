@@ -1,8 +1,11 @@
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-trixie
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements-oidc.txt .
-RUN python -m pip install --no-cache-dir -r requirements-oidc.txt \
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip install --no-cache-dir -r requirements-oidc.txt \
     && groupadd --gid 10001 enmesh \
     && useradd --uid 10001 --gid enmesh --home-dir /data --no-create-home enmesh \
     && mkdir -p /data \
