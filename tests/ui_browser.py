@@ -178,6 +178,41 @@ with sync_playwright() as playwright:
             route.fulfill(json=answer)
     page.route('**/api/**', respond)
     page.goto('http://127.0.0.1:' + str(server.server_port) + '/index.html')
+    expect(page.locator('#sessionRole')).to_have_text('Maker access')
+    expect(page.locator('#suiteSwitcher')).to_be_hidden()
+
+    # Opening the library must not save the draft or require upload access.
+    linked = browser.new_page(viewport={'width': 360, 'height': 780})
+    linked.route('**/api/**', respond)
+    linked.route('**/api/session', lambda route: route.fulfill(
+        json={'role': 'maker', 'hub_public_origin': 'https://hub.example.org'}))
+    linked.context.route('https://hub.example.org/**', lambda route: route.fulfill(
+        content_type='text/html', body='<title>Hub</title>'))
+    linked.goto(page.url)
+    expect(linked.locator('#openHub')).to_be_visible()
+    assert linked.locator('.app-header').evaluate('el => el.scrollWidth <= el.clientWidth')
+    linked.locator('#manualTab').click()
+    linked.locator('#openManual').click()
+    linked.locator('#cadName').fill('Unfinished bracket')
+    open_hub = linked.locator('#cad').get_by_role('link', name='Open Enmesh Hub in a new tab')
+    expect(open_hub).to_be_visible()
+    expect(linked.locator('#saveEnmeshHub')).to_be_hidden()
+    with linked.expect_popup() as library:
+        open_hub.press('Enter')
+    expect(library.value).to_have_url('https://hub.example.org/')
+    assert library.value.evaluate('!window.opener && !document.referrer')
+    library.value.close()
+    expect(linked.locator('#cadName')).to_have_value('Unfinished bracket')
+    for address in (f'http://127.0.0.1:{server.server_port}', 'javascript:alert(1)',
+                    'https://maker:password@hub.example.org', 'https://hub.example.org/?code=123'):
+        linked.route('**/api/session', lambda route: route.fulfill(
+            json={'role': 'viewer', 'hub_public_origin': address}), times=1)
+        linked.goto(page.url)
+        expect(linked.locator('#sessionRole')).to_have_text('Viewer access')
+        expect(linked.locator('#suiteSwitcher')).to_be_hidden()
+        for link in ('#openHub', '#sketchHub'):
+            assert linked.locator(link).get_attribute('href') is None
+    linked.close()
 
     # WebKit lowercases hostnames and strips the default port on message origins.
     page.context.route('https://hub.example.org/**', lambda route: route.fulfill(
@@ -831,7 +866,10 @@ with sync_playwright() as playwright:
     session_role[0] = 'viewer'
     viewer = browser.new_page(viewport={'width': 1024, 'height': 768})
     viewer.route('**/api/**', respond)
+    viewer.route('**/api/session', lambda route: route.fulfill(
+        json={'role': 'viewer', 'hub_public_origin': 'https://hub.example.org'}))
     viewer.goto('http://127.0.0.1:' + str(server.server_port) + '/index.html')
+    expect(viewer.locator('#openHub')).to_have_attribute('href', 'https://hub.example.org')
     expect(viewer.locator('#manualTab')).to_be_hidden()
     viewer.locator('#designHistory summary').click()
     viewer.locator('#projects button[data-project="plate"]').click()

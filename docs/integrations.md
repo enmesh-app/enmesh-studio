@@ -34,6 +34,17 @@ Restart both services. Allow Studio to open a Hub tab in the same browser.
 Only makers can send reviews. Hub uses your own sign-in to list workspaces where you can make changes.
 You need no API key for reviews. The upload settings below apply to design files.
 
+## Open Enmesh Hub
+
+In the Studio header, select **Hub** to open the library in a new tab.
+Your design stays open in Studio. Switching apps does not save or upload anything.
+If prompted, sign in to Hub.
+
+To show the link for makers and viewers, set `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` to the browser address of Hub.
+For the link back, set `ENMESH_STUDIO_URL` in Hub to the browser address of Studio.
+Use HTTPS or local loopback HTTP. Include any custom port. Omit paths and trailing slashes.
+Restart both apps. Navigation needs no upload key.
+
 ## Save a Revision to Enmesh Hub
 
 Upload SolidCraft source documents, STEP interchange files, STL meshes, CAD program timelines, measurements, review checks, and optional G-code natively over `POST /api/v1/ingest/revisions`:
@@ -41,7 +52,7 @@ Upload SolidCraft source documents, STEP interchange files, STL meshes, CAD prog
 | Environment Variable | Value |
 | :--- | :--- |
 | `STUDIO_ENMESH_HUB_ORIGIN` | Enmesh Hub API server origin (HTTPS or local loopback HTTP) |
-| `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` | Optional browser-accessible Enmesh Hub origin (defaults to API origin) |
+| `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` | Browser address for the Hub link. If you omit it, only maker reviews can use the API address. |
 | `STUDIO_ENMESH_HUB_TOKEN_FILE` | Path to a restricted file holding an `enm_...` API key with `write` scope |
 
 For a manual G-code link, use [Export review for Hub](design-workspace.md#record-a-slice-review-in-hub). Studio excludes external G-code from the revision upload.
