@@ -29,7 +29,13 @@ STUDIO_IMAGE=enmesh-studio:local docker compose up -d --wait
 
 Keep `STUDIO_IMAGE=enmesh-studio:local` in your local `.env` for later Compose commands.
 
-The container runs as UID and GID `10001`. The image includes the optional OIDC libraries, but sign-in stays off until you set the OIDC variables. The image has no SolidCraft or slicer binaries. Use a Compose override to mount trusted host binaries and preset files read-only. Set container paths in the environment:
+The Wolfi image keeps UID and GID `10001`. For upgrades from 0.1.5, reuse the same volume.
+Update your Compose file to apply the new limits. Compose makes the root file system read-only.
+It drops all Linux capabilities and blocks new privileges.
+Studio can write to `/data` and to a temporary 512 MiB file system at `/tmp`.
+Mount tools outside `/tmp`. The kernel blocks execution there.
+
+The image includes the optional OIDC libraries, but sign-in stays off until you set the OIDC variables. The image has no SolidCraft or slicer binaries. Use a Compose override to mount trusted host binaries and preset files read-only. Set container paths in the environment:
 
 ```yaml
 services:
@@ -53,16 +59,17 @@ The Compose quick start uses Linux host networking, so it has no published ports
 
 ### Move data from the old launcher
 
-Keep your old release package until the new install works. Stop the launcher, then back up its private `~/.enmesh-studio` directory. Copy its contents into the new Studio volume while Studio is stopped. Set file ownership to UID and GID `10001` so the container can write revisions and jobs. Start the container and inspect your projects before deleting any old copy. For example, from the directory holding `compose.yaml`:
+Keep your old release package until the new install works. Stop the launcher, then back up its private `~/.enmesh-studio` directory. Copy its contents into the new Studio volume while Studio is stopped. Use an empty volume. Start the container and inspect your projects before deleting any old copy. For example, from the directory holding `compose.yaml`:
 
 ```sh
 docker compose down
-docker compose run --rm --user 0:0 -v "$HOME/.enmesh-studio:/old:ro" \
-  --entrypoint /bin/sh studio -c 'cp -a /old/. /data/ && chown -R 10001:10001 /data'
+tar -C "$HOME/.enmesh-studio" -cf - . | docker compose run --rm -T --entrypoint tar studio -xf - -C /data
 docker compose up -d
 ```
 
-The one-time copy runs as root so it can read a private old directory and set the new volume's owner. Normal Studio runs as UID `10001`. The copy leaves the old directory intact. Do not run `docker compose down --volumes` against a volume with project data.
+Your account reads the old files. Studio writes the copies as UID `10001`.
+Keep the original directory until you check the copy.
+Do not run `docker compose down --volumes` against a volume with project data.
 
 ## Install from source
 

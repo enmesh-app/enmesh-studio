@@ -14,9 +14,18 @@ Enmesh Studio derives from [the original Hermes workflow](https://github.com/Per
 
 The preset browser reads vendor manifests and settings from an operator-installed catalog. It resolves selections and stores private copies with local slicing jobs. The browser and importer use original Enmesh code. The tests use synthetic preset data. Catalog names identify their respective upstream authors and vendors. Importing a preset does not grant redistribution rights. Review the upstream notices before publishing a profile, a catalog, or an image that includes them. [Catalog at v2.5.3](https://github.com/OrcaSlicer/OrcaSlicer/tree/v2.5.3/resources/profiles) · [Versioned license](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/LICENSE.txt) · [Upstream web-service notice](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/README.md#license)
 
+## Container packages
+
+The image uses [Wolfi packages](https://github.com/wolfi-dev/os).
+Each package keeps its own license.
+For each CPU architecture, the [release](https://github.com/enmesh-app/enmesh-studio/releases) includes a source archive and its SHA-256 checksum.
+See `packages.txt` in the archive for package names, versions, source packages and licenses.
+The archive includes the matching Wolfi source packages for GPL, LGPL and MPL components.
+Python packages keep their license files in the image.
+
 ## OIDC Python dependencies
 
-[Authlib](https://github.com/authlib/authlib) provides OIDC client and token validation functions. The OIDC installation uses Authlib 1.9.10 under the BSD 3-Clause license. [Authlib license at v1.9.10](https://github.com/authlib/authlib/blob/v1.9.10/LICENSE)
+[Authlib](https://github.com/authlib/authlib) provides OIDC client and token validation functions. The OIDC installation uses Authlib 1.9.11 under the BSD 3-Clause license. [Authlib license at v1.9.11](https://github.com/authlib/authlib/blob/v1.9.11/LICENSE)
 
 [Requests](https://github.com/psf/requests) provides HTTP requests for that client. The OIDC installation uses Requests 2.x under Apache License 2.0. [Requests license](https://github.com/psf/requests/blob/v2.32.4/LICENSE)
 

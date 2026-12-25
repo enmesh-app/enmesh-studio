@@ -33,8 +33,11 @@ jobs:
     if: needs.release-please.outputs.tag != ''
     needs: release-please
     permissions:
-      contents: read
+      contents: write
       packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     uses: ./.github/workflows/package.yml
     with:
       tag: ${{ needs.release-please.outputs.tag }}

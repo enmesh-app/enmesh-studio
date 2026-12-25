@@ -2,6 +2,11 @@ services:
   studio:
     image: ${STUDIO_IMAGE:-ghcr.io/enmesh-app/enmesh-studio:latest}
     network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m
     environment:
       STUDIO_PUBLIC_ORIGIN: ${STUDIO_PUBLIC_ORIGIN:-}
       STUDIO_ENMESH_HUB_PUBLIC_ORIGIN: ${STUDIO_ENMESH_HUB_PUBLIC_ORIGIN:-}
