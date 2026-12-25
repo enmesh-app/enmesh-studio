@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.6](https://github.com/enmesh-app/enmesh-studio/compare/v0.1.5...v0.1.6) (2026-12-25)
+
+
+### Features
+
+* **studio:** open Hub without leaving an unfinished design ([#83](https://github.com/enmesh-app/enmesh-studio/issues/83)) ([7a7cd8a](https://github.com/enmesh-app/enmesh-studio/commit/7a7cd8abdf43573c01dff9c454dcecbe64995b7b))
+
+
+### Bug Fixes
+
+* **container:** harden Studio on Wolfi and verify both release images ([#88](https://github.com/enmesh-app/enmesh-studio/issues/88)) ([32a9d5a](https://github.com/enmesh-app/enmesh-studio/commit/32a9d5a5963152e4801256f49be5ab294a47c4c2))
+
 ## [0.1.5](https://github.com/enmesh-app/enmesh-studio/compare/v0.1.4...v0.1.5) (2026-12-21)
 
 
